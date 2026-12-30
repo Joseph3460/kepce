@@ -24,6 +24,7 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 constexpr auto kPublishInterval = 500ms;
+constexpr auto kSaveInterval = 1s;
 constexpr int kMaxConnections = 32;
 
 struct Task;
@@ -55,7 +56,10 @@ struct Task {
   std::optional<SegmentMap> map;
   std::shared_ptr<PartFile> file;
   std::vector<std::unique_ptr<Connection>> connections;
-  bool finishing = false;
+  bool active = false;     // bu oturumda çalışıyor
+  bool finishing = false;  // dosya asıl adına çevriliyor
+  Clock::time_point savedAt{};
+  std::shared_ptr<std::atomic<bool>> saving = std::make_shared<std::atomic<bool>>(false);
   int limit = 1;     // şu an izin verilen bağlantı sayısı
   bool everHealthy = false;  // bu oturumda en az bir geçerli yanıt geldi
   int failures = 0;  // veri gelmeden art arda yaşanan hatalar
@@ -165,12 +169,7 @@ struct Engine::Impl {
 
   void run() {
     while (!stop) {
-      std::vector<std::function<void()>> batch;
-      {
-        std::lock_guard lock(mutex);
-        batch.swap(commands);
-      }
-      for (auto& command : batch) command();
+      runCommands();
 
       int running = 0;
       curl_multi_perform(multi, &running);
@@ -185,7 +184,20 @@ struct Engine::Impl {
       const bool busy = tick(Clock::now());
       curl_multi_poll(multi, nullptr, 0, busy ? 50 : 60000, nullptr);
     }
-    for (auto& [id, t] : tasks) closeConnections(*t);
+    runCommands();
+    for (auto& [id, t] : tasks) {
+      closeConnections(*t);
+      if (t->active && !t->finishing) save(*t);
+    }
+  }
+
+  void runCommands() {
+    std::vector<std::function<void()>> batch;
+    {
+      std::lock_guard lock(mutex);
+      batch.swap(commands);
+    }
+    for (auto& command : batch) command();
   }
 
   // Süren bir iş varsa true.
@@ -195,9 +207,11 @@ struct Engine::Impl {
     if (publishNow) lastPublish = now;
     bool busy = false;
     for (auto& [id, t] : tasks) {
-      if (t->record.state != State::Downloading || t->finishing) continue;
+      if (!t->active || t->finishing) continue;
       busy = true;
       fill(*t);
+      if (!t->active) continue;
+      if (t->map && now - t->savedAt >= kSaveInterval && !*t->saving) save(*t);
       if (publishNow) {
         const int64_t done = t->map ? t->map->downloaded() : 0;
         const double current = static_cast<double>(std::max<int64_t>(0, done - t->speedMark)) / elapsed;
@@ -211,7 +225,6 @@ struct Engine::Impl {
 
   // Görevin gereken bağlantılarını açar.
   void fill(Task& t) {
-    if (t.record.state != State::Downloading || t.finishing) return;
     if (Clock::now() < t.nextConnectAt) return;
     if (!t.map) {
       if (t.connections.empty()) connect(t, -1);
@@ -266,6 +279,8 @@ struct Engine::Impl {
       range = "Range: bytes=" + std::to_string(s.pos) + "-" + std::to_string(s.end - 1);
     }
     c.headerList = curl_slist_append(c.headerList, range.c_str());
+    if (const std::string v = ifRangeValue(t.record.etag, t.record.lastModified); segment >= 0 && !v.empty())
+      c.headerList = curl_slist_append(c.headerList, ("If-Range: " + v).c_str());
     set(CURLOPT_HTTPHEADER, c.headerList);
 
     set(CURLOPT_PRIVATE, &c);
@@ -359,7 +374,8 @@ struct Engine::Impl {
     if (c.httpStatus == 206) {
       const auto range = parseContentRange(c.contentRange);
       if (!range) c.verdict = ErrorCode::BadResponse;
-      else if (range->total != r.size) c.verdict = ErrorCode::RemoteChanged;
+      else if (range->total != r.size || (r.etag.starts_with('"') && c.etag.starts_with('"') && r.etag != c.etag))
+        c.verdict = ErrorCode::RemoteChanged;
       else if (range->begin != c.task->map->at(c.segment).pos) c.verdict = ErrorCode::BadResponse;
     } else if (c.httpStatus == 200 || c.httpStatus == 416) {
       c.verdict = ErrorCode::RemoteChanged;
@@ -486,7 +502,7 @@ struct Engine::Impl {
   void reset(Task& t) {
     closeConnections(t);
     DownloadRecord& r = t.record;
-    if (!r.finalPath.empty()) {
+    if (!r.finalPath.empty() && r.state != State::Finished) {  // bitmişse geçici ad başkasına ait olabilir
       std::error_code ignored;
       std::filesystem::remove(r.finalPath.string() + kPartSuffix, ignored);
     }
@@ -503,22 +519,27 @@ struct Engine::Impl {
 
   void fail(Task& t, ErrorCode error, int status = 0) {
     closeConnections(t);
+    t.active = false;
     t.record.state = State::Error;
     t.record.error = error;
     t.record.httpStatus = status;
     save(t);
+    t.file.reset();
     publish(t);
   }
 
   void save(Task& t) {
     if (t.map) t.record.segments = t.map->snapshot();
-    worker->post([this, record = t.record, file = t.file] {
+    t.savedAt = Clock::now();
+    *t.saving = true;
+    worker->post([this, record = t.record, file = t.file, saving = t.saving] {
       try {
         if (file) file->sync();
+        trySave(record);
       } catch (const std::system_error&) {
-        return;  // diske inmemiş veriyi indi diye kaydetme
+        // Diske inmemiş veri indi diye kaydedilmez.
       }
-      trySave(record);
+      *saving = false;
     });
   }
 
@@ -551,6 +572,7 @@ struct Engine::Impl {
       postTo(record.id, [this, record](Task& task) {
         task.record = record;
         task.finishing = false;
+        task.active = false;
         if (record.state == State::Finished) task.map.reset();
         publish(task);
       });
@@ -558,7 +580,12 @@ struct Engine::Impl {
   }
 
   void begin(Task& t) {
+    if (t.finishing) return;
     if (!isHttpUrl(t.record.request.url)) return fail(t, ErrorCode::InvalidUrl);
+    if (t.map && finishedBeforeCrash(t)) return;
+    if (t.map && !t.record.resumable) reset(t);
+    if (t.map && !reopen(t)) return fail(t, ErrorCode::FileError);
+    t.active = true;
     t.record.state = State::Downloading;
     t.record.error = ErrorCode::None;
     t.record.httpStatus = 0;
@@ -568,8 +595,90 @@ struct Engine::Impl {
     t.nextConnectAt = {};
     t.speedMark = t.map ? t.map->downloaded() : 0;
     t.speed = 0;
+    if (t.map && t.map->complete()) return finish(t);
     save(t);
     publish(t);
+  }
+
+  // Dosya asıl adını almış ama "Bitti" kaydı yazılamadan süreç ölmüş olabilir.
+  bool finishedBeforeCrash(Task& t) {
+    DownloadRecord& r = t.record;
+    std::error_code e;
+    if (!t.map->complete() || std::filesystem::exists(r.finalPath.string() + kPartSuffix, e)) return false;
+    const auto size = std::filesystem::file_size(r.finalPath, e);
+    if (e || static_cast<int64_t>(size) != r.size) return false;
+    r.state = State::Finished;
+    r.error = ErrorCode::None;
+    r.request.cookie.clear();
+    t.map.reset();
+    r.segments.clear();
+    save(t);
+    publish(t);
+    return true;
+  }
+
+  // Geçici dosyayı açar; silinmiş veya boyu değişmişse false.
+  bool reopen(Task& t) {
+    try {
+      t.file = std::make_shared<PartFile>(PartFile::open(t.record.finalPath));
+      return static_cast<int64_t>(std::filesystem::file_size(t.file->partPath())) == t.record.size;
+    } catch (const std::system_error&) {
+      return false;
+    }
+  }
+
+  // Bağlantıları keser ve ilerlemeyi kaydeder; durum değişmez.
+  void halt(Task& t) {
+    closeConnections(t);
+    t.active = false;
+    save(t);
+    t.file.reset();
+  }
+
+  void pause(Task& t) {
+    if (!t.active || t.finishing) return;
+    t.record.state = State::Paused;
+    halt(t);
+    publish(t);
+  }
+
+  void resume(Task& t) {
+    if (!t.active && t.record.state != State::Finished) begin(t);
+  }
+
+  void restart(Task& t) {
+    if (t.finishing) return;
+    if (t.active) halt(t);
+    reset(t);
+    begin(t);
+  }
+
+  void refreshUrl(Task& t, std::string url) {
+    if (t.finishing || t.record.state == State::Finished) return;
+    if (t.active) halt(t);
+    t.record.request.url = std::move(url);
+    begin(t);
+  }
+
+  void remove(int64_t id, bool deletePart) {
+    const auto it = tasks.find(id);
+    if (it == tasks.end()) return;
+    Task& t = *it->second;
+    closeConnections(t);
+    std::filesystem::path part;
+    if (deletePart && !t.finishing && t.record.state != State::Finished && !t.record.finalPath.empty())
+      part = t.record.finalPath.string() + kPartSuffix;
+    worker->post([this, id, part] {
+      std::error_code ignored;
+      if (!part.empty()) std::filesystem::remove(part, ignored);
+      try {
+        store.remove(id);
+      } catch (const std::exception&) {
+      }
+    });
+    tasks.erase(it);
+    std::lock_guard lock(mutex);
+    infos.erase(id);
   }
 };
 
@@ -596,6 +705,34 @@ int64_t Engine::add(DownloadRequest request) {
     impl->begin(t);
   });
   return id;
+}
+
+void Engine::pause(int64_t id) {
+  impl_->postTo(id, [impl = impl_.get()](Task& t) { impl->pause(t); });
+}
+
+void Engine::resume(int64_t id) {
+  impl_->postTo(id, [impl = impl_.get()](Task& t) { impl->resume(t); });
+}
+
+void Engine::resumeInterrupted() {
+  impl_->post([impl = impl_.get()] {
+    for (auto& [id, t] : impl->tasks)
+      if (t->record.state == State::Downloading) impl->resume(*t);
+  });
+}
+
+void Engine::restart(int64_t id) {
+  impl_->postTo(id, [impl = impl_.get()](Task& t) { impl->restart(t); });
+}
+
+void Engine::refreshUrl(int64_t id, std::string url) {
+  stripControls(url);
+  impl_->postTo(id, [impl = impl_.get(), url = std::move(url)](Task& t) { impl->refreshUrl(t, url); });
+}
+
+void Engine::remove(int64_t id, bool deletePart) {
+  impl_->post([impl = impl_.get(), id, deletePart] { impl->remove(id, deletePart); });
 }
 
 std::vector<DownloadInfo> Engine::list() const {
