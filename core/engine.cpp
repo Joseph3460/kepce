@@ -198,7 +198,7 @@ struct Engine::Impl {
                              : !r.request.filename.empty() ? sanitizeFilename(r.request.filename)
                                                            : pickFilename("", r.request.url);
     return {r.id, r.request.url, name, r.mimeType, r.finalPath, r.state, r.error, r.httpStatus, r.size, downloaded,
-            r.state == State::Downloading ? t.speed : 0, static_cast<int>(t.connections.size()), r.resumable};
+            r.state == State::Downloading ? t.speed : 0, static_cast<int>(t.connections.size()), r.resumable, false, {}};
   }
 
   void publish(const Task& t) {
@@ -884,6 +884,8 @@ int64_t Engine::add(DownloadRequest request, bool skipQueue) {
   });
   return id;
 }
+
+int64_t Engine::reserveId() { return impl_->store.reserveId(); }
 
 void Engine::pause(int64_t id) {
   impl_->postTo(id, [impl = impl_.get()](Task& t) { impl->pause(t); });

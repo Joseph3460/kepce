@@ -9,6 +9,7 @@ Kirigami.Dialog {
     id: dialog
 
     property string chosenFolder: ""
+    readonly property bool isVideo: Backend.isVideoPage(urlField.text)
     readonly property string shownName: nameField.text || Backend.suggestedName(urlField.text)
 
     function openWith(url) {
@@ -26,7 +27,8 @@ Kirigami.Dialog {
     }
 
     function submit(startNow) {
-        errorMessage.text = Backend.add(urlField.text, nameField.text, chosenFolder, startNow);
+        errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue)
+                                    : Backend.add(urlField.text, nameField.text, chosenFolder, startNow);
         if (!errorMessage.text) close();
     }
 
@@ -37,6 +39,7 @@ Kirigami.Dialog {
     customFooterActions: [
         Kirigami.Action {
             text: "Sonra indir"
+            visible: !dialog.isVideo
             icon.name: "clock"
             enabled: urlField.text.trim() !== ""
             tooltip: "Listeye duraklatılmış olarak ekler"
@@ -70,8 +73,22 @@ Kirigami.Dialog {
                 onTextEdited: errorMessage.text = ""
                 onAccepted: dialog.submit(true)
             }
+            QQC2.ComboBox {
+                id: qualityBox
+                Kirigami.FormData.label: "Kalite:"
+                visible: dialog.isVideo
+                textRole: "text"
+                valueRole: "value"
+                model: [
+                    { value: "best", text: "En iyi kalite" },
+                    { value: "1080", text: "1080p" },
+                    { value: "720", text: "720p" },
+                    { value: "audio", text: "Yalnızca ses (MP3)" }
+                ]
+            }
             QQC2.TextField {
                 id: nameField
+                visible: !dialog.isVideo
                 Kirigami.FormData.label: "Dosya adı:"
                 Layout.fillWidth: true
                 placeholderText: Backend.suggestedName(urlField.text) || "Kendiliğinden seçilir"
@@ -79,6 +96,7 @@ Kirigami.Dialog {
             }
             RowLayout {
                 Kirigami.FormData.label: "Klasör:"
+                visible: !dialog.isVideo
                 Layout.fillWidth: true
                 QQC2.Label {
                     Layout.fillWidth: true

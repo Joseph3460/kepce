@@ -8,6 +8,8 @@ const $ = (id) => document.getElementById(id);
   const host = /^https?:/i.test(tab?.url || "") ? Rules.hostOf(tab.url) : "";
 
   $("acik").checked = saved.enabled;
+  $("video").checked = saved.videoButton;
+  $("video").onchange = () => api.storage.local.set({ videoButton: $("video").checked });
   $("site").checked = host !== "" && !Rules.isExcluded(tab.url, saved.excluded);
   $("site").disabled = host === "" || !saved.enabled;
   if (host) $("siteAdi").textContent = host + " sitesinde çalış";

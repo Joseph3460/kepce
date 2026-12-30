@@ -1,6 +1,6 @@
 // Karar kuralları. Tarayıcı API'si kullanmaz; node ile test edilir.
 (function (root) {
-  const DEFAULTS = { enabled: true, minSize: 1024 * 1024, excluded: [] };
+  const DEFAULTS = { enabled: true, videoButton: true, minSize: 1024 * 1024, excluded: [] };
 
   function hostOf(url) {
     try {
@@ -40,5 +40,26 @@
       .join("; ");
   }
 
-  root.KepceRules = { DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
+  const QUALITIES = [
+    ["best", "En iyi kalite"],
+    ["1080", "1080p"],
+    ["720", "720p"],
+    ["audio", "Yalnızca ses (MP3)"],
+  ];
+
+  // Küçük önizleme ve reklam videolarında düğme çıkmasın.
+  function bigEnough(tag, box) {
+    return tag === "AUDIO" ? box.width >= 150 && box.height >= 20 : box.width >= 240 && box.height >= 130;
+  }
+
+  // Kaynak doğrudan bir dosyaysa onu Kepçe'nin kendisi, değilse sayfayı yt-dlp indirir.
+  function mediaChoice(media, pageUrl) {
+    if (media.mediaKeys) return { kind: "protected" };
+    const url = media.currentSrc || media.src || "";
+    const playlist = /\.(m3u8|mpd)(\?|#|$)/i.test(url);
+    if (/^https?:/i.test(url) && !playlist) return { kind: "file", url };
+    return { kind: "page", url: pageUrl };
+  }
+
+  root.KepceRules = { QUALITIES, bigEnough, mediaChoice, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
 })(globalThis);

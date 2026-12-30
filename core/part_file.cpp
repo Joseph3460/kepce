@@ -100,14 +100,17 @@ void PartFile::sync() {
 }
 
 fs::path PartFile::finish() {
-  const std::string name = finalPath_.filename().string();
+  finalPath_ = moveInto(partPath(), finalPath_.parent_path(), finalPath_.filename().string());
+  return finalPath_;
+}
+
+fs::path moveInto(const fs::path& from, const fs::path& dir, const std::string& name) {
   for (int n = 0;; ++n) {
-    const fs::path target = finalPath_.parent_path() / numberedName(name, n);
-    const int error = renameWithoutReplace(partPath(), target);
+    const fs::path target = dir / numberedName(name, n);
+    const int error = renameWithoutReplace(from, target);
     if (error == EEXIST) continue;
     if (error) fail(error, "dosya asıl adına çevrilemedi");
-    finalPath_ = target;
-    return finalPath_;
+    return target;
   }
 }
 

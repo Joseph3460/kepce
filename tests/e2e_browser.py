@@ -2,6 +2,7 @@
 """Eklentiyi gerçek tarayıcıda dener. tests/virtual_desktop.sh içinde, geçici HOME ile çalışır.
 Kullanım: e2e_browser.py KEPCE_DERLEME_KLASORU zen-browser|firefox|google-chrome-stable"""
 import atexit
+import base64
 import fcntl
 import json
 import os
@@ -107,6 +108,21 @@ class Firefox:
     def script(self, code):
         self.m.call("WebDriver:ExecuteScript", script=code, args=[])
 
+    def visit(self, url):
+        self.go(url)
+        time.sleep(2)
+
+    def click(self, x, y, move_only=False):
+        steps = [{"type": "pointerMove", "x": x - 3, "y": y, "duration": 0}, {"type": "pause", "duration": 150},
+                 {"type": "pointerMove", "x": x, "y": y, "duration": 0}]
+        if not move_only:
+            steps += [{"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]
+        self.m.call("WebDriver:PerformActions", actions=[{"type": "pointer", "id": "fare", "parameters": {"pointerType": "mouse"},
+                                                          "actions": steps}])
+
+    def screenshot(self, path):
+        path.write_bytes(base64.b64decode(self.m.call("WebDriver:TakeScreenshot", full=False)["value"]))
+
     def close(self):
         self.p.terminate()
 
@@ -159,6 +175,21 @@ class Chrome:
         time.sleep(1)
         self.call("Runtime.evaluate", session, expression=code, userGesture=True)
 
+    def visit(self, url):
+        page = self.call("Target.createTarget", url=url)
+        self.page = self.call("Target.attachToTarget", targetId=page["targetId"], flatten=True)["sessionId"]
+        time.sleep(2)
+
+    def click(self, x, y, move_only=False):
+        for dx in (-3, 0):
+            self.call("Input.dispatchMouseEvent", self.page, type="mouseMoved", x=x + dx, y=y)
+            time.sleep(0.15)
+        for kind in () if move_only else ("mousePressed", "mouseReleased"):
+            self.call("Input.dispatchMouseEvent", self.page, type=kind, x=x, y=y, button="left", clickCount=1)
+
+    def screenshot(self, path):
+        path.write_bytes(base64.b64decode(self.call("Page.captureScreenshot", self.page)["data"]))
+
     def close(self):
         self.p.terminate()
 
@@ -197,6 +228,46 @@ b.script("const f=document.createElement('form');f.method='POST';f.action='%s';d
 check(wait(lambda: (down / "form.zip").exists()), "form yanıtı tarayıcıda kaldı")
 time.sleep(1)
 check(not (kepce_dir / "form.zip").exists(), "form yanıtına Kepçe karışmadı")
+
+# Video düğmesi: gerçek oynatıcı sayfası, gerçek yt-dlp
+site = home / "site"
+site.mkdir()
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=4", "-f", "lavfi", "-i",
+                "sine=duration=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", site / "film.mp4"], check=True)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-i", site / "film.mp4", "-c", "copy", "-hls_time", "1", "-hls_list_size", "0",
+                site / "yayin.m3u8"], check=True)
+page = "<!doctype html><title>%s</title><body style='margin:0'><video style='width:640px;height:360px' src='%s'></video>"
+(site / "dosya.html").write_text(page % ("Dosya", "film.mp4"))
+(site / "yayin.html").write_text(page % ("Deneme yayını", "yayin.m3u8"))
+web = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1", "-d", site], stdout=subprocess.PIPE,
+                       stderr=subprocess.DEVNULL, text=True, env=os.environ | {"PYTHONUNBUFFERED": "1"})
+started.append(web)
+web_base = "http://127.0.0.1:" + web.stdout.readline().split(" port ")[1].split()[0]
+
+
+def finished(ext):
+    return [p for p in kepce_dir.iterdir() if p.suffix == ext and p.stat().st_size > 1000]
+
+
+b.visit(web_base + "/dosya.html")
+b.click(300, 200, move_only=True)
+time.sleep(0.5)
+b.click(595, 27)  # sağ üstteki düğme
+time.sleep(1)
+b.screenshot(ROOT / "build" / f"video2-{Path(browser).name}.png")
+check(wait(lambda: finished(".mp4")), "düz video düğmeyle indi")
+check(finished(".mp4") and finished(".mp4")[0].read_bytes() == (site / "film.mp4").read_bytes(), "video dosyası aynı")
+for p in finished(".mp4"):
+    p.unlink()
+b.visit(web_base + "/yayin.html")
+b.click(300, 200, move_only=True)
+time.sleep(0.5)
+b.click(595, 27)
+time.sleep(0.5)
+b.screenshot(ROOT / "build" / f"video-{Path(browser).name}.png")
+b.click(560, 62)  # menüde ilk seçenek: en iyi kalite
+check(wait(lambda: finished(".mp4"), 40), "akış (HLS) yt-dlp ile indi")
+check(not list(kepce_dir.glob(".kepce-video-*")), "geçici klasör temizlendi")
 
 b.close()
 for proc in Path("/proc").glob("[0-9]*"):  # yalnızca bu denemenin köprüyle açılan Kepçe'si

@@ -11,6 +11,7 @@
 #include <set>
 
 #include "downloadmodel.h"
+#include "videojobs.h"
 
 // Arayüzün konuştuğu tek nesne. Yalnızca arayüz iş parçacığında kullanılır.
 // Tarayıcı eklentisinden gelen indirme.
@@ -59,6 +60,8 @@ class Backend : public QObject {
 
   // Sorun varsa kullanıcıya gösterilecek metni, yoksa boş metin döner.
   Q_INVOKABLE QString add(const QString& url, const QString& name = {}, const QString& folder = {}, bool startNow = true);
+  Q_INVOKABLE QString addVideo(const QString& pageUrl, const QString& title, const QString& quality);
+  Q_INVOKABLE bool isVideoPage(const QString& url) const;  // bilinen video sitesi mi?
   Q_INVOKABLE QString refreshUrl(qint64 id, const QString& url);
   Q_INVOKABLE void pause(qint64 id);
   Q_INVOKABLE void resume(qint64 id);
@@ -94,6 +97,7 @@ class Backend : public QObject {
   void reject(qint64 id, const QString& reason);
   std::filesystem::path folderFor(const std::string& name, const std::string& mimeType) const;  // her iş parçacığından
   void loadFolderSettings();
+  void shareRateLimit();
 
   QSettings settings_;
   DownloadModel model_;
@@ -104,5 +108,6 @@ class Backend : public QObject {
   mutable std::mutex folderMutex_;
   std::filesystem::path baseFolder_;
   bool sortIntoFolders_ = true;
+  std::unique_ptr<VideoJobs> videos_;
   std::unique_ptr<kepce::Engine> engine_;  // en son kurulur, en önce yıkılır
 };

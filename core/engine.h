@@ -20,6 +20,9 @@ struct DownloadInfo {
   double bytesPerSec = 0;
   int activeConnections = 0;
   bool resumable = false;
+  // Motorun kendisi doldurmaz; aynı listede gösterilen video işleri kullanır.
+  bool video = false;
+  std::string note;  // boş değilse durum metninin yerine geçer
 };
 
 struct EngineOptions {
@@ -41,6 +44,7 @@ class Engine {
 
   // skipQueue: aynı anda inen dosya sınırını beklemeden başlar (tarayıcı yanıt beklerken).
   int64_t add(DownloadRequest request, bool skipQueue = false);
+  int64_t reserveId();  // listede motor dışı bir kayıt için sıradaki numara
   void pause(int64_t id);
   void resume(int64_t id);
   void resumeInterrupted();  // önceki açılıştan yarım kalanlar

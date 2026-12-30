@@ -4,7 +4,7 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 ![Kepçe penceresi](docs/rapor/asamalar/02-arayuz/3-liste.png)
 
-> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Video indirme düğmesi ve zamanlama henüz yok.
+> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki düğme `yt-dlp` ile indirir. Zamanlama henüz yok.
 
 ## Derleme
 
@@ -28,6 +28,10 @@ Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
 - **Chrome:** `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → `chrome` klasörü.
 
 1 MB'den küçük dosyalar, gizli pencereler ve form yanıtları tarayıcıda kalır. Kepçe dosyayı alamazsa indirmeyi tarayıcı sürdürür.
+
+## Video indirme
+
+`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. İmleci videonun üstüne getirip **İndir**'e bas veya video sayfasının linkini **Link ekle**'ye yapıştır. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
 
 ## Komut satırı
 

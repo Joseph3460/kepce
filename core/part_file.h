@@ -5,6 +5,9 @@
 
 namespace kepce {
 
+// from dosyasını dir içine, var olanın üstüne yazmadan taşır (aynı dosya sisteminde).
+std::filesystem::path moveInto(const std::filesystem::path& from, const std::filesystem::path& dir, const std::string& name);
+
 // İndirme sürerken yazılan "ad.kepce-part" dosyası. Hatalar std::system_error olarak atılır.
 class PartFile {
  public:

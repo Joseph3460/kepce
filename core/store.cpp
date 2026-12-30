@@ -165,6 +165,12 @@ void Store::remove(int64_t id) {
   exec("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
+int64_t Store::reserveId() {
+  const int64_t id = insert({});
+  remove(id);  // AUTOINCREMENT silinen numarayı yeniden vermez
+  return id;
+}
+
 std::vector<DownloadRecord> Store::loadAll() {
   std::lock_guard lock(mutex_);
   std::vector<DownloadRecord> out;

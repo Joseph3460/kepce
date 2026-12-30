@@ -19,7 +19,8 @@ class DownloadModel : public QAbstractListModel {
     IconRole,
     CategoryRole,
     UrlRole,
-    ResumableRole
+    ResumableRole,
+    VideoRole
   };
   using QAbstractListModel::QAbstractListModel;
 

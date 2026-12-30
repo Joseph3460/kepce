@@ -88,7 +88,19 @@ async function updateBadge() {
 api.storage.onChanged.addListener(updateBadge);
 updateBadge();
 
+function handle(message, sender) {
+  if (message === "ping") return send({ type: "ping" });
+  // Bu kanala yalnızca eklentinin kendi sayfaları yazabilir. Zen sender.tab bilgisini vermeyebiliyor.
+  if (!/^https?:/i.test(message?.url || "")) return undefined;
+  if (message.type === "video")
+    return send({ type: "video", url: message.url, title: message.title || "", quality: message.quality });
+  if (message.type === "file")
+    return describe(message.url, { referer: sender.url || "" }, sender.tab?.cookieStoreId).then(send);
+  return undefined;
+}
+
 api.runtime.onMessage.addListener((message, sender, respond) => {
-  if (message === "ping") send({ type: "ping" }).then(respond);
-  return message === "ping"; // yanıt sonra gelecek
+  const answer = handle(message, sender);
+  answer?.then(respond);
+  return answer !== undefined; // yanıt sonra gelecek
 });

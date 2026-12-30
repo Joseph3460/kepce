@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("../src/rules.js");
-const { DEFAULTS, shouldCapture, cookieHeader, sizeOf } = globalThis.KepceRules;
+const { mediaChoice, bigEnough, DEFAULTS, shouldCapture, cookieHeader, sizeOf } = globalThis.KepceRules;
 
 const item = { url: "https://site.test/a.zip", referrer: "https://site.test/", state: "in_progress", totalBytes: 5e6, fileSize: -1 };
 const capture = (change = {}, settings = {}, posts = new Map()) =>
@@ -26,6 +26,18 @@ test("hariç tutulan site ve alt alanları", () => {
   assert.ok(capture({ url: "https://kotusite.test/a", referrer: "" }, { excluded: ["site.test"] }));
 });
 test("yönlendirilen adrese bakar", () => assert.ok(!capture({ finalUrl: "blob:x" })));
+test("video kaynağı seçimi", () => {
+  const page = "https://video.test/izle";
+  assert.deepEqual(mediaChoice({ currentSrc: "https://a.b/f.mp4" }, page), { kind: "file", url: "https://a.b/f.mp4" });
+  assert.equal(mediaChoice({ currentSrc: "blob:https://video.test/1" }, page).url, page);
+  assert.equal(mediaChoice({ currentSrc: "https://a.b/liste.m3u8?x=1" }, page).kind, "page");
+  assert.equal(mediaChoice({ currentSrc: "https://a.b/f.mp4", mediaKeys: {} }, page).kind, "protected");
+});
+test("küçük videoda düğme yok", () => {
+  assert.ok(!bigEnough("VIDEO", { width: 160, height: 90 }));
+  assert.ok(bigEnough("VIDEO", { width: 640, height: 360 }));
+  assert.ok(bigEnough("AUDIO", { width: 300, height: 54 }));
+});
 test("boyut", () => {
   assert.equal(sizeOf({ totalBytes: -1, fileSize: 7 }), 7);
   assert.equal(sizeOf({}), -1);

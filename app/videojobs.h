@@ -1,0 +1,61 @@
+#pragma once
+#include <QElapsedTimer>
+#include <QObject>
+#include <QProcess>
+#include <map>
+#include <memory>
+
+#include "engine.h"
+
+// Video sayfalarını yt-dlp ile indirir. Her iş kendi gizli klasöründe çalışır;
+// bitince dosya asıl klasöre, var olanın üstüne yazmadan taşınır.
+class VideoJobs : public QObject {
+  Q_OBJECT
+ public:
+  static constexpr int kMaxRunning = 2;
+
+  explicit VideoJobs(const QString& savePath, QObject* parent = nullptr);
+  ~VideoJobs() override;  // işleri durdurur, sonraki açılışta sürerler
+
+  // quality: "best", "1080", "720", "audio"
+  void add(qint64 id, const QString& url, const QString& title, const QString& quality, const QString& folder);
+  bool contains(qint64 id) const { return jobs_.contains(id); }
+  qint64 findUnfinished(const QString& url, const QString& quality) const;  // yoksa 0
+  void pause(qint64 id);
+  void resume(qint64 id);
+  void restart(qint64 id);
+  void remove(qint64 id);  // yarım dosyaları siler, bitmiş dosyaya dokunmaz
+  void setRateLimit(qint64 bytesPerSecPerJob);  // değişirse süren işler yeniden başlar
+  int running() const;
+  std::vector<kepce::DownloadInfo> list() const;
+  void start();  // sıradakileri başlatır
+
+  static QString program();  // yt-dlp yolu; kurulu değilse boş
+  static QString errorText(const QString& stderrText);
+
+ signals:
+  void updated(const kepce::DownloadInfo& info);
+  void runningChanged();
+
+ private:
+  struct Job {
+    kepce::DownloadInfo info;
+    QString quality, folder, file, errors;
+    std::unique_ptr<QProcess> process;
+    qint64 finishedBytes = 0, currentBytes = 0;
+    QElapsedTimer lastUpdate;
+  };
+  void launch(Job& job);
+  void stop(Job& job);
+  void readLine(Job& job, const QString& line);
+  void onFinished(qint64 id, int exitCode, QProcess::ExitStatus status);
+  void fail(Job& job, const QString& reason);
+  void setState(Job& job, kepce::State state);
+  QString workDir(const Job& job) const;
+  void clean(const Job& job) const;
+  void save() const;
+
+  QString savePath_;
+  std::map<qint64, Job> jobs_;
+  qint64 rateLimit_ = 0;
+};

@@ -1,0 +1,156 @@
+#include <QJsonDocument>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "backend.h"
+#include "server_fixture.h"
+
+class TestVideo : public QObject {
+  Q_OBJECT
+  std::unique_ptr<QTemporaryDir> tmp_;
+  std::unique_ptr<Backend> b_;
+  void open() {
+    b_ = std::make_unique<Backend>(tmp_->filePath("k.db"), tmp_->filePath("k.conf"));
+    b_->setDownloadFolder(tmp_->filePath("in"));
+  }
+  QVariant row(int r, int role) const { return b_->downloads()->index(r, 0).data(role); }
+  QString state(int r = 0) const { return row(r, DownloadModel::StateRole).toString(); }
+  QString detail(int r = 0) const { return row(r, DownloadModel::DetailRole).toString(); }
+  qint64 id(int r = 0) const { return row(r, DownloadModel::IdRole).toLongLong(); }
+  QStringList calls() const {
+    QFile f(tmp_->filePath("log"));
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).split('\n', Qt::SkipEmptyParts) : QStringList();
+  }
+  QStringList leftovers() const {
+    return QDir(tmp_->filePath("in/Video")).entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+  }
+
+ private slots:
+  void init() {
+    tmp_ = std::make_unique<QTemporaryDir>();
+    qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
+    qputenv("FAKE_LOG", tmp_->filePath("log").toUtf8());
+    open();
+  }
+  void cleanup() { b_.reset(); }
+
+  void downloadsVideo() {
+    QSignalSpy done(b_.get(), &Backend::downloadFinished);
+    QCOMPARE(b_->addVideo("https://video.test/izle?v=1", "Sayfa başlığı", "720"), QString());
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), "Sayfa başlığı");
+    QTRY_COMPARE(done.size(), 1);
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), "Örnek ⧸ video.mp4");
+    QVERIFY(QFile::exists(tmp_->filePath("in/Video/Örnek ⧸ video.mp4")));
+    QCOMPARE(leftovers(), QStringList());
+    QVERIFY(calls()[0].contains("height<=720"));
+    QVERIFY(calls()[0].contains("--ignore-config"));
+    QVERIFY(row(0, DownloadModel::VideoRole).toBool());
+  }
+  void audioGoesToMusic() {
+    b_->addVideo("https://video.test/1", "", "audio");
+    QTRY_VERIFY(QFile::exists(tmp_->filePath("in/Müzik/Örnek ⧸ video.mp3")));
+  }
+  void sameTitleDoesNotOverwrite() {
+    b_->addVideo("https://video.test/1", "", "best");
+    b_->addVideo("https://video.test/2", "", "best");
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 2);
+    QVERIFY(QFile::exists(tmp_->filePath("in/Video/Örnek ⧸ video (1).mp4")));
+  }
+  void progressIsMonotonic() {
+    b_->addVideo("https://video.test/yavas", "", "best");
+    double last = 0;
+    QTRY_VERIFY(row(0, DownloadModel::ProgressRole).toDouble() > 0);
+    QElapsedTimer t;
+    t.start();
+    while (state() != "done" && t.elapsed() < 9000) {
+      QTest::qWait(50);
+      const double now = row(0, DownloadModel::ProgressRole).toDouble();
+      QVERIFY2(now >= last, qPrintable(QString("%1 < %2").arg(now).arg(last)));
+      last = now;
+    }
+    QCOMPARE(state(), "done");
+  }
+  void pauseAndResume() {
+    b_->addVideo("https://video.test/yavas", "", "best");
+    QTRY_VERIFY(row(0, DownloadModel::ProgressRole).toDouble() > 0.1);
+    b_->pause(id());
+    QCOMPARE(state(), "paused");
+    const auto before = row(0, DownloadModel::ProgressRole).toDouble();
+    QTest::qWait(700);
+    QCOMPARE(row(0, DownloadModel::ProgressRole).toDouble(), before);
+    b_->resume(id());
+    QTRY_COMPARE_WITH_TIMEOUT(state(), "done", 8000);
+    QFile f(tmp_->filePath("in/Video/Örnek ⧸ video.mp4"));
+    QCOMPARE(f.size(), 1000);
+  }
+  void continuesAfterReopening() {
+    b_->addVideo("https://video.test/yavas", "", "best");
+    QTRY_VERIFY(row(0, DownloadModel::ProgressRole).toDouble() > 0.1);
+    b_.reset();
+    open();
+    QCOMPARE(b_->downloads()->rowCount(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(state(), "done", 8000);
+  }
+  void removeCleansUp() {
+    b_->addVideo("https://video.test/yavas", "", "best");
+    QTRY_VERIFY(!leftovers().isEmpty());
+    b_->remove(id(), false);
+    QCOMPARE(leftovers(), QStringList());
+    QCOMPARE(b_->downloads()->rowCount(), 0);
+  }
+  void errorsAreExplained_data() {
+    QTest::addColumn<QString>("word");
+    QTest::addColumn<QString>("text");
+    QTest::newRow("drm") << "drm" << "kopya korumalı";
+    QTest::newRow("desteksiz") << "desteksiz" << "bulunamadı";
+    QTest::newRow("giriş") << "giris" << "giriş";
+    QTest::newRow("ağ") << "ag" << "Bağlantı";
+  }
+  void errorsAreExplained() {
+    QFETCH(QString, word);
+    QFETCH(QString, text);
+    b_->addVideo("https://video.test/" + word, "", "best");
+    QTRY_COMPARE(state(), "error");
+    QVERIFY2(detail().contains(text), qPrintable(detail()));
+    QCOMPARE(row(0, DownloadModel::FixRole).toString(), "retry");
+  }
+  void missingProgramIsExplained() {
+    qputenv("KEPCE_YTDLP", "/yok/yt-dlp");
+    b_->addVideo("https://video.test/1", "", "best");
+    QTRY_COMPARE(state(), "error");
+    QVERIFY(detail().contains("yt-dlp"));
+  }
+  void runsTwoAtATimeAndSharesLimit() {
+    b_->setRateLimit(900000);
+    for (const char* u : {"https://video.test/1yavas", "https://video.test/2yavas", "https://video.test/3yavas"})
+      b_->addVideo(u, "", "best");
+    QTRY_COMPARE(b_->counts()["active"].toInt(), 2);
+    QCOMPARE(b_->counts()["waiting"].toInt(), 1);
+    QTRY_VERIFY(!calls().isEmpty() && calls().last().contains("--limit-rate\t450000"));
+  }
+  void mixesWithFilesNewestFirst() {
+    TestServer server;
+    b_->add(QString::fromStdString(server.url("size=10")), "dosya");
+    b_->addVideo("https://video.test/1", "video", "best");
+    b_->add(QString::fromStdString(server.url("size=10&x=1")), "dosya2");
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 3);
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), "dosya2");
+    QCOMPARE(row(2, DownloadModel::NameRole).toString(), "dosya");
+  }
+  void badInput() {
+    QVERIFY(!b_->addVideo("--exec=rm", "", "best").isEmpty());
+    QVERIFY(!b_->addVideo("https://video.test/1", "", "8k").isEmpty());
+    QCOMPARE(b_->addVideo("https://video.test/yavas", "", "best"), QString());
+    QCOMPARE(b_->addVideo("https://video.test/yavas", "", "best"), QString());
+    QCOMPARE(b_->downloads()->rowCount(), 1);
+  }
+  void knowsVideoPages() {
+    QVERIFY(b_->isVideoPage("https://www.youtube.com/watch?v=x"));
+    QVERIFY(b_->isVideoPage("https://youtu.be/x"));
+    QVERIFY(!b_->isVideoPage("https://notyoutube.com/x"));
+    QVERIFY(!b_->isVideoPage("https://a.b/film.mp4"));
+  }
+};
+QTEST_MAIN(TestVideo)
+#include "test_video.moc"

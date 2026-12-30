@@ -20,6 +20,7 @@ class Store {
   int64_t insert(const DownloadRecord& record);
   void save(const DownloadRecord& record);  // Finished ise çerez silinir
   void remove(int64_t id);
+  int64_t reserveId();  // bir daha verilmeyecek yeni numara
   std::vector<DownloadRecord> loadAll();
 
  private:

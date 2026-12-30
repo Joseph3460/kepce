@@ -50,11 +50,19 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   engine_ = std::make_unique<Engine>(std::move(options));
   for (const DownloadInfo& info : engine_->list()) model_.apply(info);
   engine_->setMaxActive(maxActive());
-  engine_->setRateLimit(rateLimit());
   engine_->resumeInterrupted();
+  videos_ = std::make_unique<VideoJobs>(QFileInfo(dbPath).path() + "/videolar.json");
+  for (const DownloadInfo& info : videos_->list()) model_.apply(info);
+  connect(videos_.get(), &VideoJobs::updated, this, &Backend::apply);
+  connect(videos_.get(), &VideoJobs::runningChanged, this, &Backend::shareRateLimit);
+  shareRateLimit();
+  videos_->start();
 }
 
-Backend::~Backend() { engine_.reset(); }
+Backend::~Backend() {
+  videos_.reset();
+  engine_.reset();
+}
 
 void Backend::apply(const DownloadInfo& info) {
   if (removed_.contains(info.id)) return;
@@ -62,7 +70,8 @@ void Backend::apply(const DownloadInfo& info) {
   const State before = model_.apply(info);
   if (before != info.state) {
     if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
-    if (info.state == State::Error) emit downloadFailed(info.id, qs(info.name), qs(errorText(info.error, info.httpStatus)));
+    if (info.state == State::Error)
+      emit downloadFailed(info.id, qs(info.name), qs(info.note.empty() ? errorText(info.error, info.httpStatus) : info.note));
   }
   if (!summaryTimer_.isActive()) summaryTimer_.start();
 }
@@ -141,8 +150,19 @@ void Backend::setConnections(int count) {
 qint64 Backend::rateLimit() const { return std::max<qint64>(0, settings_.value("hizSiniri", 0).toLongLong()); }
 void Backend::setRateLimit(qint64 bytesPerSec) {
   settings_.setValue("hizSiniri", bytesPerSec);
-  engine_->setRateLimit(rateLimit());
+  shareRateLimit();
   emit settingsChanged();
+}
+
+// Sınır, süren videolar ile öteki indirmeler arasında bölüşülür. Videonun payını değiştirmek
+// yt-dlp'yi yeniden başlatır; bu yüzden yalnızca video sayısı veya sınır değişince hesaplanır.
+void Backend::shareRateLimit() {
+  const qint64 limit = rateLimit();
+  const int videos = videos_->running();
+  const bool files = std::ranges::any_of(model_.all(), [](const DownloadInfo& i) { return !i.video && i.state == State::Downloading; });
+  engine_->setRateLimit(limit ? std::max<qint64>(1, limit / (videos + 1)) : 0);
+  if (videos == 0) engine_->setRateLimit(limit);
+  videos_->setRateLimit(limit ? std::max<qint64>(1, limit / std::max(1, videos + (files ? 1 : 0))) : 0);
 }
 
 // --- İşlemler ---
@@ -221,7 +241,8 @@ void Backend::applyPending(const DownloadInfo& info) {
   reply(info.id, {});
   if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
   // Sınır aşıldıysa sıraya döner; devam edilemeyen dosya baştan başlayacağı için bırakılır.
-  const auto active = std::ranges::count(model_.all(), State::Downloading, &DownloadInfo::state);
+  const auto active = std::ranges::count_if(
+      model_.all(), [](const DownloadInfo& i) { return !i.video && i.state == State::Downloading; });
   if (info.state == State::Downloading && active > maxActive() && info.resumable) {
     engine_->pause(info.id);
     engine_->resume(info.id);
@@ -249,29 +270,58 @@ QString Backend::refreshUrl(qint64 id, const QString& text) {
   return {};
 }
 
-void Backend::pause(qint64 id) { engine_->pause(id); }
-void Backend::resume(qint64 id) { engine_->resume(id); }
-void Backend::restart(qint64 id) { engine_->restart(id); }
+void Backend::pause(qint64 id) { videos_->contains(id) ? videos_->pause(id) : engine_->pause(id); }
+void Backend::resume(qint64 id) { videos_->contains(id) ? videos_->resume(id) : engine_->resume(id); }
+void Backend::restart(qint64 id) { videos_->contains(id) ? videos_->restart(id) : engine_->restart(id); }
+
+QString Backend::addVideo(const QString& pageUrl, const QString& title, const QString& quality) {
+  const QString url = cleanUrl(pageUrl);
+  if (url.isEmpty()) return kBadLink;
+  if (!QStringList{"best", "1080", "720", "audio"}.contains(quality)) return "Bilinmeyen kalite seçimi.";
+  if (const qint64 existing = videos_->findUnfinished(url, quality)) {
+    videos_->resume(existing);
+    return {};
+  }
+  try {
+    const auto folder = folderFor(quality == "audio" ? "a.mp3" : "a.mp4", "");
+    videos_->add(engine_->reserveId(), url, title.simplified().left(200), quality, qs(folder.string()));
+  } catch (const std::exception& e) {
+    return "İndirme kaydedilemedi: " + QString::fromUtf8(e.what());
+  }
+  return {};
+}
+
+bool Backend::isVideoPage(const QString& url) const {
+  const QString host = QUrl(cleanUrl(url)).host().toLower();
+  for (const char* site : {"youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "twitch.tv", "tiktok.com",
+                           "instagram.com", "twitter.com", "x.com", "facebook.com", "soundcloud.com", "izlesene.com"})
+    if (host == site || host.endsWith(QString(".") + site)) return true;
+  return false;
+}
 
 void Backend::pauseAll() {
-  // Önce sıradakiler; yoksa duraklatılanın yerine sıradaki başlar.
-  for (const DownloadInfo& i : model_.all())
-    if (i.state == State::Queued) engine_->pause(i.id);
-  for (const DownloadInfo& i : model_.all())
-    if (i.state == State::Downloading) engine_->pause(i.id);
+  // Durum hemen değişebildiği için önce numaralar toplanır. Önce sıradakiler;
+  // yoksa duraklatılanın yerine sıradaki başlar.
+  std::vector<qint64> ids;
+  for (const State state : {State::Queued, State::Downloading})
+    for (const DownloadInfo& i : model_.all())
+      if (i.state == state) ids.push_back(i.id);
+  for (const qint64 id : ids) pause(id);
 }
 
 void Backend::resumeAll() {
+  std::vector<qint64> ids;
   for (auto it = model_.all().rbegin(); it != model_.all().rend(); ++it)
-    if (it->state == State::Paused) engine_->resume(it->id);
+    if (it->state == State::Paused) ids.push_back(it->id);
+  for (const qint64 id : ids) resume(id);
 }
 
 void Backend::remove(qint64 id, bool trashFile) {
   const DownloadInfo* info = model_.find(id);
   if (!info) return;
   if (info->state == State::Finished && trashFile) QFile::moveToTrash(qs(info->finalPath.string()));
-  engine_->remove(id, true);
   removed_.insert(id);
+  videos_->contains(id) ? videos_->remove(id) : engine_->remove(id, true);
   model_.remove(id);
   emit summaryChanged();
 }

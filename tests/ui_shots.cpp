@@ -100,6 +100,10 @@ int main(int argc, char** argv) {
   QTest::qWait(500);
   click("İptal et ve sil");
   check(QTest::qWaitFor([&] { return backend.downloads()->rowCount() == 7; }, 3000), "İptal et düğmesi");
+  dialog("openAddDialog", "https://www.youtube.com/watch?v=jNQXAC9IVRw");
+  shot("8-video-ekle");
+  QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
   dialog("openAddDialog", "bozuk link");
   QTest::qWait(400);
   QTest::keyClick(window, Qt::Key_Return);

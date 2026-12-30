@@ -16,6 +16,7 @@ QQC2.ItemDelegate {
     required property string fix
     required property string iconName
     required property string url
+    required property bool isVideo
 
     signal removeRequested(var id, string name, string status)
     signal refreshRequested(var id, string name)
@@ -160,7 +161,7 @@ QQC2.ItemDelegate {
         QQC2.MenuItem {
             text: "Linki yenile…"
             icon.name: "edit-link"
-            enabled: item.status !== "done"
+            enabled: item.status !== "done" && !item.isVideo
             onTriggered: item.refreshRequested(item.downloadId, item.name)
         }
         QQC2.MenuItem {

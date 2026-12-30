@@ -22,6 +22,7 @@ QString stateKey(State s) {
 }
 
 QString detail(const DownloadInfo& i) {
+  if (!i.note.empty() && i.state != State::Finished && i.state != State::Paused) return qs(i.note);
   const QString done = qs(sizeText(static_cast<double>(i.downloaded)));
   const QString amount = i.size >= 0 ? done + " / " + qs(sizeText(static_cast<double>(i.size))) : done + " indi";
   switch (i.state) {
@@ -41,6 +42,7 @@ QString detail(const DownloadInfo& i) {
 
 QString fixFor(const DownloadInfo& i) {
   if (i.state != State::Error) return {};
+  if (i.video) return "retry";
   if (i.error == ErrorCode::InvalidUrl) return "refresh";
   if (i.error == ErrorCode::HttpStatus && i.httpStatus >= 400 && i.httpStatus < 500 && i.httpStatus != 429) return "refresh";
   if (i.error == ErrorCode::RemoteChanged || i.error == ErrorCode::FileError) return "restart";
@@ -83,6 +85,7 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
     case CategoryRole: return static_cast<int>(categoryOf(i));
     case UrlRole: return qs(i.url);
     case ResumableRole: return i.resumable;
+    case VideoRole: return i.video;
     default: return {};
   }
 }
@@ -90,7 +93,7 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> DownloadModel::roleNames() const {
   return {{IdRole, "downloadId"}, {NameRole, "name"},   {StateRole, "status"},      {ProgressRole, "progress"},
           {DetailRole, "detail"}, {FixRole, "fix"},     {IconRole, "iconName"},     {CategoryRole, "category"},
-          {UrlRole, "url"},       {ResumableRole, "resumable"}};
+          {UrlRole, "url"},       {ResumableRole, "resumable"}, {VideoRole, "isVideo"}};
 }
 
 int DownloadModel::rowOf(qint64 id) const {

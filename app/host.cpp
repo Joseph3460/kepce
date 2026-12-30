@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
     const QString type = message["type"].toString();
     QJsonObject reply;
     if (type == "ping") reply = {{"ok", true}};  // eklenti köprünün kurulu olduğunu denetler
-    else if (type != "download" && type != "discard") reply = {{"ok", false}, {"error", "Bilinmeyen ileti"}};
+    else if (type != "download" && type != "video" && type != "discard") reply = {{"ok", false}, {"error", "Bilinmeyen ileti"}};
     else if (!ensureRunning(socket)) reply = {{"ok", false}, {"error", "Kepçe açılamadı."}};
     else reply = Ipc::send(socket, message, 15000);
     if (message.contains("ref")) reply["ref"] = message["ref"];
