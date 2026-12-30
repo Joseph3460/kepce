@@ -118,6 +118,14 @@ class TestEngineParallel : public QObject {
     QVERIFY(b.content(id) == TestServer::body(8 * M));
     QVERIFY(s.log().size() < 20);
   }
+  void emptyAnswersAreBounded() {
+    TestServer s;
+    EngineBox b;
+    const auto id = b.add(s.url("size=8388608&empty206=1"));
+    QVERIFY(b.reaches(id, State::Error, 3000));
+    QCOMPARE(b.info(id).error, ErrorCode::BadResponse);
+    QCOMPARE(s.log().size(), 6);
+  }
   void twoFilesInParallel() {
     TestServer s;
     EngineBox b;

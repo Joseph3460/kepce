@@ -96,11 +96,10 @@ void PartFile::write(int64_t offset, const char* data, size_t n) {
 }
 
 void PartFile::sync() {
-  if (::fdatasync(fd_) != 0) fail(errno, "dosya diske yazılamadı");
+  if (::fsync(fd_) != 0) fail(errno, "dosya diske yazılamadı");
 }
 
 fs::path PartFile::finish() {
-  if (::fsync(fd_) != 0) fail(errno, "dosya diske yazılamadı");
   const std::string name = finalPath_.filename().string();
   for (int n = 0;; ++n) {
     const fs::path target = finalPath_.parent_path() / numberedName(name, n);

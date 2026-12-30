@@ -16,10 +16,10 @@ struct EngineBox {
   std::unique_ptr<kepce::Engine> engine;
 
   EngineBox() { start(); }
-  void start() {
+  void start(std::chrono::milliseconds retryDelay = std::chrono::milliseconds(20)) {
     kepce::EngineOptions o;
     o.dbPath = tmp.filePath("db/k.db").toStdString();
-    o.retryDelays.assign(5, std::chrono::milliseconds(20));
+    o.retryDelays.assign(5, retryDelay);
     engine = std::make_unique<kepce::Engine>(o);
   }
   std::filesystem::path out() const { return tmp.filePath("out").toStdString(); }

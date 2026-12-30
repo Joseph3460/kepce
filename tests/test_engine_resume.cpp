@@ -99,6 +99,10 @@ class TestEngineResume : public QObject {
     QTest::newRow("etag") << "&etag=%22a%22" << "etag=%22b%22&seed=9&rate=0" << int(kSize);
     QTest::newRow("tarih") << "&modified=Tue,%2001%20Dec%202026%2010:00:00%20GMT"
                            << "modified=Wed,%2002%20Dec%202026%2010:00:00%20GMT&seed=9&rate=0" << int(kSize);
+    QTest::newRow("zayıf etag") << "&etag=W/%22a%22" << "etag=W/%22b%22&ignore_if_range=1&seed=9&rate=0" << int(kSize);
+    QTest::newRow("If-Range bilmeyen sunucu")
+        << "&modified=Tue,%2001%20Dec%202026%2010:00:00%20GMT"
+        << "modified=Wed,%2002%20Dec%202026%2010:00:00%20GMT&ignore_if_range=1&seed=9&rate=0" << int(kSize);
     QTest::newRow("boyut") << "" << "size=5000000&seed=9&rate=0" << 5000000;
   }
   void detectsChangedFile() {
@@ -169,6 +173,58 @@ class TestEngineResume : public QObject {
     QVERIFY(b.reaches(id, State::Error));
     QCOMPARE(b.info(id).error, ErrorCode::RemoteChanged);
     QVERIFY(fs::exists(part(b)));
+  }
+  void refreshUrlKeepsCookieOnItsOwnSite() {
+    TestServer s;
+    EngineBox b;
+    const auto id = b.add(s.url(kSlow), 8, "oturum=gizli");
+    QVERIFY(b.until([&] { return b.info(id).downloaded > M; }));
+    b.engine->pause(id);
+    QVERIFY(b.reaches(id, State::Paused));
+    QTest::qWait(100);
+    const auto before = s.log().size();
+    std::string other = s.url("size=8388608&seed=6");
+    other.replace(other.find("127.0.0.1"), 9, "localhost");
+    b.engine->refreshUrl(id, other);
+    QVERIFY(b.reaches(id, State::Finished));
+    const QJsonArray log = s.log();
+    QVERIFY(log.size() > before);
+    for (qsizetype i = before; i < log.size(); ++i) QVERIFY(!log[i]["headers"].toObject().contains("cookie"));
+  }
+  void quickResumeOnLimitedServer() {
+    TestServer s;
+    EngineBox b;
+    b.engine.reset();
+    b.start(std::chrono::milliseconds(400));
+    // Sunucu kapanan bağlantıyı ancak sonraki yazışta (~0,25 sn) fark eder.
+    const auto id = b.add(s.url("size=1000000&seed=6&max_conn=1&over_status=403&lag=0.25"));
+    QVERIFY(b.until([&] { return b.info(id).downloaded > 200000; }));
+    b.engine->pause(id);
+    b.engine->resume(id);
+    QVERIFY(b.reaches(id, State::Finished));
+    QVERIFY(b.content(id) == TestServer::body(1000000, 6));
+  }
+  void oldEntryDoesNotTouchNewDownload_data() {
+    QTest::addColumn<bool>("resumeOld");
+    QTest::newRow("kaldır") << false;
+    QTest::newRow("sürdür") << true;
+  }
+  void oldEntryDoesNotTouchNewDownload() {
+    QFETCH(bool, resumeOld);
+    TestServer s;
+    EngineBox b;
+    const auto old = pausedHalfway(b, s.url(kSlow));
+    fs::remove(part(b));  // kullanıcı yarım dosyayı elle silmiş
+    const auto fresh = b.add(s.url("size=8388608&seed=3&rate=524288"));
+    QVERIFY(b.until([&] { return b.info(fresh).downloaded > 0; }));
+    if (resumeOld) b.engine->resume(old);
+    else b.engine->remove(old, true);
+    QVERIFY(b.reaches(fresh, State::Finished));
+    QVERIFY(b.content(fresh) == TestServer::body(kSize, 3));
+    if (resumeOld) {
+      QVERIFY(b.reaches(old, State::Finished));
+      QVERIFY(b.content(old) == TestServer::body(kSize, 6));
+    }
   }
   void removeDeletesOnlyPartFile() {
     TestServer s;

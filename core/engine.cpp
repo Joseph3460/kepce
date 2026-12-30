@@ -34,7 +34,7 @@ struct Task;
 // Tek bir HTTP isteği. Yalnızca ağ iş parçacığında kullanılır.
 struct Connection {
   Task* task = nullptr;
-  RateLimiter* limiter = nullptr;
+  void* impl = nullptr;  // Engine::Impl
   std::optional<Clock::time_point> throttledAt;  // hız sınırı yüzünden bekliyor
   CURL* easy = nullptr;
   curl_slist* headerList = nullptr;
@@ -43,6 +43,7 @@ struct Connection {
   int64_t requestedEnd = 0;  // isteğin kapsadığı son
   bool checked = false;      // yanıt başlıkları doğrulandı
   bool segmentDone = false;
+  int64_t received = 0;
   ErrorCode verdict = ErrorCode::None;
   int httpStatus = 0;
   bool healthy() const { return checked && verdict == ErrorCode::None; }
@@ -55,6 +56,12 @@ struct Connection {
   }
 };
 
+// Diske indiği kesin olan ilerleme. Yalnızca kayıt iş parçacığı okur ve yazar.
+struct Durable {
+  std::vector<Segment> segments;
+  bool broken = false;  // eşitleme hatası oldu, ilerleme henüz geri alınmadı
+};
+
 struct Task {
   DownloadRecord record;
   std::optional<SegmentMap> map;
@@ -63,6 +70,7 @@ struct Task {
   bool active = false;     // bu oturumda çalışıyor
   bool finishing = false;  // dosya asıl adına çevriliyor
   Clock::time_point savedAt{};
+  std::shared_ptr<Durable> durable = std::make_shared<Durable>();
   std::shared_ptr<std::atomic<bool>> saving = std::make_shared<std::atomic<bool>>(false);
   int limit = 1;     // şu an izin verilen bağlantı sayısı
   bool everHealthy = false;  // bu oturumda en az bir geçerli yanıt geldi
@@ -83,6 +91,30 @@ bool isHttpUrl(const std::string& url) {
   curl_free(host);
   curl_url_cleanup(u);
   return ok;
+}
+
+// "şema://sunucu:kapı"; çözülemezse boş.
+std::string originOf(const std::string& url) {
+  CURLU* u = curl_url();
+  std::string out;
+  if (curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK) {
+    for (const CURLUPart part : {CURLUPART_SCHEME, CURLUPART_HOST, CURLUPART_PORT}) {
+      char* value = nullptr;
+      curl_url_get(u, part, &value, CURLU_DEFAULT_PORT);
+      for (const char* p = value; p && *p; ++p) out += static_cast<char>(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
+      out += ' ';
+      curl_free(value);
+    }
+  }
+  curl_url_cleanup(u);
+  return out;
+}
+
+// Sunucu dosyanın değiştiğini söylüyor mu? Zayıf ETag'ler de karşılaştırılır.
+bool validatorsDiffer(std::string_view etagA, std::string_view dateA, std::string_view etagB, std::string_view dateB) {
+  const auto strong = [](std::string_view e) { return e.starts_with("W/") ? e.substr(2) : e; };
+  if (!etagA.empty() && !etagB.empty()) return strong(etagA) != strong(etagB);
+  return !dateA.empty() && !dateB.empty() && dateA != dateB;
 }
 
 // Başlık değerine satır sonu sokulmasını engeller.
@@ -121,6 +153,7 @@ struct Engine::Impl {
       auto task = std::make_unique<Task>();
       task->record = std::move(r);
       if (!task->record.segments.empty()) task->map.emplace(task->record.segments);
+      task->durable->segments = task->record.segments;
       infos[task->record.id] = describe(*task);
       tasks[task->record.id] = std::move(task);
     }
@@ -268,7 +301,7 @@ struct Engine::Impl {
     auto owned = std::make_unique<Connection>();
     Connection& c = *owned;
     c.task = &t;
-    c.limiter = &limiter;
+    c.impl = this;
     c.segment = segment;
     c.easy = curl_easy_init();
     if (!c.easy) return fail(t, ErrorCode::Network);
@@ -359,7 +392,7 @@ struct Engine::Impl {
       if (!c.checked) check(c);
       if (c.verdict != ErrorCode::None || c.segmentDone) return abort;
       const auto now = Clock::now();
-      if (!c.limiter->allow(static_cast<int64_t>(n), now)) {
+      if (!static_cast<Impl*>(c.impl)->limiter.allow(static_cast<int64_t>(n), now)) {
         if (!c.throttledAt) c.throttledAt = now;
         return CURL_WRITEFUNC_PAUSE;
       }
@@ -369,6 +402,7 @@ struct Engine::Impl {
       const int64_t accepted = std::min<int64_t>(static_cast<int64_t>(n), s.end - s.pos);
       c.task->file->write(s.pos, data, static_cast<size_t>(accepted));
       map.advance(c.segment, accepted);
+      c.received += accepted;
       // Devam edilemeyen dosyada her deneme baştan başlar; sayaç sıfırlansa hiç bitmeyebilir.
       if (c.task->record.resumable) c.task->failures = 0;
       if (s.pos + accepted == s.end) {
@@ -401,7 +435,7 @@ struct Engine::Impl {
     if (c.httpStatus == 206) {
       const auto range = parseContentRange(c.contentRange);
       if (!range) c.verdict = ErrorCode::BadResponse;
-      else if (range->total != r.size || (r.etag.starts_with('"') && c.etag.starts_with('"') && r.etag != c.etag))
+      else if (range->total != r.size || validatorsDiffer(r.etag, r.lastModified, c.etag, c.lastModified))
         c.verdict = ErrorCode::RemoteChanged;
       else if (range->begin != c.task->map->at(c.segment).pos) c.verdict = ErrorCode::BadResponse;
     } else if (c.httpStatus == 200 || c.httpStatus == 416) {
@@ -448,6 +482,8 @@ struct Engine::Impl {
       return;
     }
     r.finalPath = t.file->finalPath();
+    static_cast<Impl*>(c.impl)->disownOthers(t);
+    t.durable = std::make_shared<Durable>();
     r.size = size;
     r.resumable = resumable;
     r.etag = c.etag;
@@ -461,6 +497,30 @@ struct Engine::Impl {
     }
   }
 
+  // Bu dosya yeni oluşturulduysa aynı yolu gösteren eski kayıtların yarım dosyası silinmiş demektir.
+  // O kayıtlar artık bu yola dokunmamalı; yoksa yeni indirmenin dosyasını siler veya bozarlar.
+  void disownOthers(const Task& owner) {
+    const auto path = owner.record.finalPath;
+    for (auto& [id, other] : tasks) {
+      if (other.get() == &owner || other->finishing || other->record.state == State::Finished ||
+          other->record.finalPath != path)
+        continue;
+      // libcurl geri çağrısı içinde bağlantı kapatılamaz; iş sonraki tura bırakılır.
+      postTo(id, [this, path](Task& t) {
+        if (t.finishing || t.record.state == State::Finished || t.record.finalPath != path) return;
+        closeConnections(t);
+        forget(t);
+        if (t.active) {
+          t.active = false;
+          t.record.state = State::Error;
+          t.record.error = ErrorCode::FileError;
+        }
+        save(t);
+        publish(t);
+      });
+    }
+  }
+
   // --- Bağlantı sonucu ---
 
   void onDone(Connection& c, CURLcode result) {
@@ -468,13 +528,15 @@ struct Engine::Impl {
     if (!c.checked && result == CURLE_OK) check(c);
     const ErrorCode verdict = c.verdict;
     const int status = c.httpStatus;
-    const bool didItsPart = c.healthy() && (result == CURLE_OK || c.segmentDone);
+    const bool didItsPart = c.healthy() && (c.segmentDone || (result == CURLE_OK && c.received > 0));
+    const bool emptyAnswer = c.healthy() && result == CURLE_OK && c.received == 0;
     const auto wait = parseRetryAfter(c.retryAfter, std::time(nullptr)).value_or(0s);
     if (result == CURLE_OK && c.healthy() && c.segment >= 0 && t.record.size < 0) t.map->markEof(c.segment);
     close(c);
 
     if (t.map && t.map->complete()) return finish(t);
     if (didItsPart) return;
+    if (emptyAnswer) return retry(t, ErrorCode::BadResponse, 0, 0s);
     if (verdict == ErrorCode::DiskFull || verdict == ErrorCode::FileError) return fail(t, verdict);
     if (verdict != ErrorCode::None) {
       const bool busy = status == 429 || status == 503;
@@ -483,7 +545,8 @@ struct Engine::Impl {
       if (verdict == ErrorCode::HttpStatus && transient) return retry(t, verdict, status, wait);
       // Bağlantı sayısını sınırlayan sunucu, az önce kapanan bağlantıyı hâlâ sayıyor olabilir.
       // Link gerçekten ölmüşse kullanıcı uzun beklemesin diye yalnızca iki kez denenir.
-      if (verdict == ErrorCode::HttpStatus && t.everHealthy && t.record.resumable && t.failures < 2) {
+      const bool workedBefore = t.everHealthy || (t.map && t.map->downloaded() > 0);
+      if (verdict == ErrorCode::HttpStatus && workedBefore && t.record.resumable && t.failures < 2) {
         t.limit = 1;
         return retry(t, verdict, status, wait);
       }
@@ -528,13 +591,20 @@ struct Engine::Impl {
   // Yarım veriyi siler; indirme baştan başlar.
   void reset(Task& t) {
     closeConnections(t);
-    DownloadRecord& r = t.record;
+    const DownloadRecord& r = t.record;
     if (!r.finalPath.empty() && r.state != State::Finished) {  // bitmişse geçici ad başkasına ait olabilir
       std::error_code ignored;
       std::filesystem::remove(r.finalPath.string() + kPartSuffix, ignored);
     }
+    forget(t);
+  }
+
+  // Dosyaya dokunmadan ilerleme bilgisini sıfırlar.
+  void forget(Task& t) {
+    DownloadRecord& r = t.record;
     t.map.reset();
     t.file.reset();
+    t.durable = std::make_shared<Durable>();
     r.finalPath.clear();
     r.size = -1;
     r.resumable = false;
@@ -559,15 +629,49 @@ struct Engine::Impl {
     if (t.map) t.record.segments = t.map->snapshot();
     t.savedAt = Clock::now();
     *t.saving = true;
-    worker->post([this, record = t.record, file = t.file, saving = t.saving] {
-      try {
-        if (file) file->sync();
-        trySave(record);
-      } catch (const std::system_error&) {
-        // Diske inmemiş veri indi diye kaydedilmez.
+    worker->post([this, record = t.record, file = t.file, saving = t.saving, durable = t.durable]() mutable {
+      if (file) syncPart(*file, record, durable);
+      if (durable->broken) {
+        record.segments = durable->segments;
+        record.state = State::Error;
+        record.error = ErrorCode::FileError;
       }
+      trySave(record);
       *saving = false;
     });
+  }
+
+  // Kayıt iş parçacığında çalışır. Çekirdek bir yazma hatasını yalnızca bir kez bildirir;
+  // bu yüzden hata unutulmaz ve ilerleme son sağlam eşitlemeye geri alınır.
+  bool syncPart(PartFile& file, const DownloadRecord& record, const std::shared_ptr<Durable>& durable) {
+    if (durable->broken) return false;
+    try {
+      file.sync();
+      durable->segments = record.segments;
+      return true;
+    } catch (const std::system_error&) {
+      durable->broken = true;
+      postTo(record.id, [this, durable, good = durable->segments](Task& t) { rollBack(t, durable, good); });
+      return false;
+    }
+  }
+
+  void rollBack(Task& t, const std::shared_ptr<Durable>& durable, const std::vector<Segment>& good) {
+    if (t.durable != durable) return;  // bu arada baştan başlatılmış
+    closeConnections(t);
+    t.active = false;
+    t.finishing = false;
+    if (good.empty()) {
+      reset(t);
+    } else {
+      t.map.emplace(good);
+      t.file.reset();
+      worker->post([durable] { durable->broken = false; });
+    }
+    t.record.state = State::Error;
+    t.record.error = ErrorCode::FileError;
+    save(t);
+    publish(t);
   }
 
   // Yazılamazsa eski kayıt geçerli kalır; en kötü ihtimalle son saniyeler yeniden iner.
@@ -583,7 +687,8 @@ struct Engine::Impl {
     t.finishing = true;
     t.record.size = t.map->downloaded();
     t.record.segments = t.map->snapshot();
-    worker->post([this, record = t.record, file = std::move(t.file)]() mutable {
+    worker->post([this, record = t.record, file = std::move(t.file), durable = t.durable]() mutable {
+      if (!syncPart(*file, record, durable)) return;
       trySave(record);
       try {
         record.finalPath = file->finish();
@@ -683,7 +788,12 @@ struct Engine::Impl {
   void refreshUrl(Task& t, std::string url) {
     if (t.finishing || t.record.state == State::Finished) return;
     if (t.active) halt(t);
-    t.record.request.url = std::move(url);
+    DownloadRequest& q = t.record.request;
+    if (originOf(q.url) != originOf(url)) {  // çerez yalnızca ait olduğu siteye gider
+      q.cookie.clear();
+      q.referer.clear();
+    }
+    q.url = std::move(url);
     begin(t);
   }
 

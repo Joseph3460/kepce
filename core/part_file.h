@@ -17,7 +17,7 @@ class PartFile {
 
   void write(int64_t offset, const char* data, size_t n);
   void sync();
-  // Diske eşitler ve asıl adına çevirir; var olan dosyanın üstüne yazmaz.
+  // Asıl adına çevirir (önce sync() çağrılmalı); var olan dosyanın üstüne yazmaz.
   std::filesystem::path finish();
   const std::filesystem::path& finalPath() const { return finalPath_; }
   std::filesystem::path partPath() const;

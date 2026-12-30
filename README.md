@@ -20,7 +20,9 @@ Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
 ```sh
 build/cli/kepce-cli https://ornek.com/dosya.zip
 build/cli/kepce-cli -d ~/İndirilenler -n 16 --limit 5M URL1 URL2
-build/cli/kepce-cli --resume
+build/cli/kepce-cli --resume    # yarım kalanları sürdür
+build/cli/kepce-cli --restart   # sunucuda değişmiş olanları baştan indir
+build/cli/kepce-cli --clear     # yarım kalanları sil
 ```
 
 Ctrl+C ile durdurulan indirme `--resume` ile sürer. İndirme bitene kadar dosyanın adı `.kepce-part` ile biter.

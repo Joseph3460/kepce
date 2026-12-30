@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 
 CLI = os.path.abspath(sys.argv.pop(1))
@@ -81,6 +82,31 @@ class CliTest(unittest.TestCase):
         r = self.run_cli("--resume")
         self.assertEqual(r.returncode, 0)
         self.assertIn("Yarım kalan indirme yok", r.stdout)
+
+    def halfway(self, query):
+        p = subprocess.Popen([*self.args, "--limit", "1M", self.base + query], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        p.send_signal(signal.SIGINT)
+        self.assertEqual(p.wait(timeout=10), 130)
+
+    def test_restart_after_remote_change(self):
+        self.halfway(f"size={SIZE}&seed=5&etag=%22a%22")
+        urllib.request.urlopen(self.base.replace("/file.bin?", "/set?etag=%22b%22&seed=7"), data=b"").close()
+        r = self.run_cli("--resume")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--restart", r.stderr)
+        r = self.run_cli("--restart")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([f.name for f in self.out.iterdir()], ["file.bin"])
+        self.assertEqual((self.out / "file.bin").read_bytes(), body(SIZE, 7))
+
+    def test_clear(self):
+        self.assertEqual(self.run_cli("-o", "tamam", self.base + "size=10").returncode, 0)
+        self.halfway(f"size={SIZE}")
+        r = self.run_cli("--clear")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([f.name for f in self.out.iterdir()], ["tamam"])
+        self.assertIn("Yarım kalan indirme yok", self.run_cli("--resume").stdout)
 
     def test_default_database_path(self):
         env = os.environ | {"XDG_STATE_HOME": str(Path(self.tmp.name, "state"))}

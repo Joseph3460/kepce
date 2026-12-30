@@ -11,3 +11,16 @@
 | 1 MiB/sn sınırıyla 4 MiB (iki dosya) | 3,78 sn |
 
 Bellek ölçümü yalnızca komut satırı aracınındır; pencereli arayüz daha çok bellek kullanacak.
+
+## Bağımsız inceleme
+
+İki ciddi (disk hatasından sonra bozuk dosyanın "Bitti" görünmesi, zayıf ETag değişince eski ve yeni verinin karışması)
+ve beş önemli bulgu düzeltildi. Her biri için önce başarısız olan bir test yazıldı.
+
+### Ertelenen küçük bulgular
+
+1. İndirme başladıktan sonraki ilk ~1 saniyede süreç ölürse sahipsiz bir `.kepce-part` kalabilir; dosya `ad (1)` olarak iner.
+2. FAT/exFAT diskte (USB bellek) yer ayırma yavaş olabilir ve bu sırada bütün indirmeler bekleyebilir. Denenmedi.
+3. Cloudflare'in 520–524 hataları yeniden denenmiyor.
+4. Dosya asıl adını aldıktan hemen sonra elektrik kesilirse ad değişikliği diske inmemiş olabilir.
+5. Link yenilemede yanlış adres girilirse eski adres kaybolur.

@@ -22,12 +22,14 @@ namespace {
 
 constexpr const char* kUsage =
     "Kullanım: kepce-cli [seçenekler] URL...\n"
-    "          kepce-cli --resume\n\n"
+    "          kepce-cli --resume | --restart | --clear\n\n"
     "  -d KLASÖR       İndirme klasörü (varsayılan: bulunulan klasör)\n"
     "  -o AD           Dosya adı (yalnızca tek URL ile)\n"
     "  -n SAYI         Dosya başına bağlantı, 1-32 (varsayılan: 8)\n"
     "  --limit HIZ     Toplam hız sınırı: 500K, 5M, 1G (saniyede)\n"
     "  --resume        Yarım kalan indirmeleri sürdürür\n"
+    "  --restart       --resume gibi; değişmiş veya bozulmuş olanları baştan indirir\n"
+    "  --clear         Yarım kalanları ve geçici dosyalarını siler\n"
     "  --db YOL        Kayıt dosyası\n"
     "  -h, --help      Bu yardım\n"
     "  --version       Sürüm\n";
@@ -38,7 +40,7 @@ struct Arguments {
   DownloadRequest request;
   std::vector<std::string> urls;
   int64_t limit = 0;
-  bool resume = false;
+  bool resume = false, restart = false, clear = false;
   fs::path db;
 };
 
@@ -96,13 +98,18 @@ Arguments parse(int argc, char** argv) {
       a.db = value();
     } else if (arg == "--resume") {
       a.resume = true;
+    } else if (arg == "--restart") {
+      a.resume = a.restart = true;
+    } else if (arg == "--clear") {
+      a.clear = true;
     } else if (arg.starts_with("-")) {
       throw UsageError{"Bilinmeyen seçenek: " + arg};
     } else {
       a.urls.push_back(arg);
     }
   }
-  if (a.urls.empty() && !a.resume) throw UsageError{"En az bir URL gerekli"};
+  if (a.clear && (a.resume || !a.urls.empty())) throw UsageError{"--clear tek başına kullanılır"};
+  if (a.urls.empty() && !a.resume && !a.clear) throw UsageError{"En az bir URL gerekli"};
   if (a.urls.size() > 1 && !a.request.filename.empty()) throw UsageError{"-o yalnızca tek URL ile kullanılır"};
   return a;
 }
@@ -131,9 +138,9 @@ std::string errorText(const DownloadInfo& i) {
       if (i.httpStatus == 401 || i.httpStatus == 403) return "Sunucu izin vermedi, linkin süresi dolmuş olabilir" + code;
       if (i.httpStatus == 429) return "Sunucu çok fazla istek aldığını söylüyor" + code;
       return "Sunucu hatası" + code;
-    case ErrorCode::RemoteChanged: return "Dosya sunucuda değişmiş, baştan indirilmeli";
+    case ErrorCode::RemoteChanged: return "Dosya sunucuda değişmiş. Baştan indirmek için: kepce-cli --restart";
     case ErrorCode::DiskFull: return "Diskte yeterli yer yok";
-    case ErrorCode::FileError: return "Dosyaya yazılamadı veya yarım dosya bulunamadı";
+    case ErrorCode::FileError: return "Dosyaya yazılamadı veya yarım dosya bulunamadı. Baştan indirmek için: kepce-cli --restart";
     case ErrorCode::InvalidUrl: return "Geçersiz adres (yalnızca http ve https)";
     case ErrorCode::BadResponse: return "Sunucu hatalı yanıt verdi";
     default: return "Bağlantı kurulamadı veya koptu";
@@ -163,12 +170,25 @@ int run(const Arguments& a) {
   Engine engine(options);
   engine.setRateLimit(a.limit);
 
+  if (a.clear) {
+    int count = 0;
+    for (const auto& i : engine.list()) {
+      if (i.state == State::Finished) continue;
+      engine.remove(i.id, true);
+      ++count;
+    }
+    std::cout << count << " yarım indirme silindi\n";
+    return 0;
+  }
+
   std::set<int64_t> waiting;
   if (a.resume) {
     for (const auto& i : engine.list()) {
       if (i.state == State::Finished) continue;
       waiting.insert(i.id);
-      engine.resume(i.id);
+      const bool damaged = i.error == ErrorCode::RemoteChanged || i.error == ErrorCode::FileError;
+      if (a.restart && i.state == State::Error && damaged) engine.restart(i.id);
+      else engine.resume(i.id);
     }
     if (waiting.empty() && a.urls.empty()) std::cout << "Yarım kalan indirme yok\n";
   }

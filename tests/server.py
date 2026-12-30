@@ -90,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
                    (("ETag", "etag"), ("Last-Modified", "modified"), ("Content-Disposition", "cd")) if k in o]
         wanted = self.headers.get("Range")
         condition = self.headers.get("If-Range")
-        if condition and (condition.startswith("W/") or condition not in (o.get("etag"), o.get("modified"))):
+        if "ignore_if_range" not in o and condition and (condition.startswith("W/") or condition not in (o.get("etag"), o.get("modified"))):
             wanted = None
         if wanted and o.get("range", "1") == "1" and "nolength" not in o:
             first, last = wanted.removeprefix("bytes=").split("-")
@@ -104,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
                 shift = 1 if "bad_range" in o else 0
                 headers.append(("Content-Range", f"bytes {begin + shift}-{end - 1 + shift}/{size + shift}"))
 
+        if "empty206" in o and status == 206:
+            end = begin
         entry["status"] = status
         self.send_response(status)
         for name, value in headers:
@@ -134,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"%x\r\n%b\r\n" % (len(data), data) if chunked else data)
             entry["sent"] += len(data)
             at = stop
-            if rate:
+            if "lag" in o:
+                time.sleep(float(o["lag"]))
+            elif rate:
                 time.sleep(max(0.0, started + (at - begin) / rate - time.monotonic()))
         if chunked:
             self.wfile.write(b"0\r\n\r\n")
