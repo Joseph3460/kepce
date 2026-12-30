@@ -33,7 +33,7 @@ struct DownloadRecord {
   int httpStatus = 0;
   int64_t size = -1;  // -1: bilinmiyor
   bool resumable = false;
-  std::string etag, lastModified;
+  std::string etag, lastModified, mimeType;
   std::vector<Segment> segments;
   bool operator==(const DownloadRecord&) const = default;
 };

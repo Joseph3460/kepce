@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "text.h"
 
 using namespace kepce;
 namespace fs = std::filesystem;
@@ -114,39 +115,6 @@ Arguments parse(int argc, char** argv) {
   return a;
 }
 
-std::string sizeText(double bytes) {
-  const char* units[] = {"B", "KB", "MB", "GB", "TB"};
-  int u = 0;
-  while (bytes >= 1024 && u < 4) bytes /= 1024, ++u;
-  char text[32];
-  std::snprintf(text, sizeof text, u && bytes < 10 ? "%.1f %s" : "%.0f %s", bytes, units[u]);
-  return text;
-}
-
-std::string timeText(int64_t s) {
-  if (s < 60) return std::to_string(s) + " sn";
-  if (s < 3600) return std::to_string(s / 60) + " dk " + std::to_string(s % 60) + " sn";
-  return std::to_string(s / 3600) + " sa " + std::to_string(s % 3600 / 60) + " dk";
-}
-
-std::string errorText(const DownloadInfo& i) {
-  const std::string code = " (" + std::to_string(i.httpStatus) + ")";
-  switch (i.error) {
-    case ErrorCode::HttpStatus:
-      if (i.httpStatus == 404) return "Dosya bulunamadı" + code;
-      if (i.httpStatus == 410) return "Dosya artık yok" + code;
-      if (i.httpStatus == 401 || i.httpStatus == 403) return "Sunucu izin vermedi, linkin süresi dolmuş olabilir" + code;
-      if (i.httpStatus == 429) return "Sunucu çok fazla istek aldığını söylüyor" + code;
-      return "Sunucu hatası" + code;
-    case ErrorCode::RemoteChanged: return "Dosya sunucuda değişmiş. Baştan indirmek için: kepce-cli --restart";
-    case ErrorCode::DiskFull: return "Diskte yeterli yer yok";
-    case ErrorCode::FileError: return "Dosyaya yazılamadı veya yarım dosya bulunamadı. Baştan indirmek için: kepce-cli --restart";
-    case ErrorCode::InvalidUrl: return "Geçersiz adres (yalnızca http ve https)";
-    case ErrorCode::BadResponse: return "Sunucu hatalı yanıt verdi";
-    default: return "Bağlantı kurulamadı veya koptu";
-  }
-}
-
 void drawProgress(const std::vector<DownloadInfo>& infos, const std::set<int64_t>& waiting) {
   int64_t size = 0, done = 0;
   double speed = 0;
@@ -222,7 +190,10 @@ int run(const Arguments& a) {
       } else if (i.state == State::Error) {
         if (const auto s = staleRounds.find(i.id); s != staleRounds.end() && s->second-- > 0) continue;
         std::cout << clear << std::flush;
-        std::cerr << "Hata: " << i.url << ": " << errorText(i) << std::endl;
+        std::cerr << "Hata: " << i.url << ": " << errorText(i.error, i.httpStatus);
+        if (i.error == ErrorCode::RemoteChanged || i.error == ErrorCode::FileError)
+          std::cerr << ". Baştan indirmek için: kepce-cli --restart";
+        std::cerr << std::endl;
         if (i.downloaded == 0) engine.remove(i.id, true);  // sürdürülecek bir şey yok
         waiting.erase(i.id);
         failed = true;

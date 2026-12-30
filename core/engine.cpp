@@ -48,7 +48,7 @@ struct Connection {
   int httpStatus = 0;
   bool healthy() const { return checked && verdict == ErrorCode::None; }
   // Son yanıtın başlıkları (yönlendirmede sıfırlanır)
-  std::string etag, lastModified, disposition, contentRange, retryAfter;
+  std::string etag, lastModified, disposition, contentRange, retryAfter, mimeType;
 
   ~Connection() {
     if (easy) curl_easy_cleanup(easy);
@@ -67,6 +67,7 @@ struct Task {
   std::optional<SegmentMap> map;
   std::shared_ptr<PartFile> file;
   std::vector<std::unique_ptr<Connection>> connections;
+  bool waiting = false;    // sırada, yer açılınca başlar
   bool active = false;     // bu oturumda çalışıyor
   bool finishing = false;  // dosya asıl adına çevriliyor
   Clock::time_point savedAt{};
@@ -138,6 +139,7 @@ struct Engine::Impl {
   std::map<int64_t, DownloadInfo> infos;
 
   std::map<int64_t, std::unique_ptr<Task>> tasks;  // yalnızca ağ iş parçacığı
+  int maxActive = 0;                               // yalnızca ağ iş parçacığı
   RateLimiter limiter;                             // yalnızca ağ iş parçacığı
   Clock::time_point lastPublish = Clock::now();
   Clock::time_point lastThrottle{};
@@ -191,7 +193,10 @@ struct Engine::Impl {
     const DownloadRecord& r = t.record;
     int64_t downloaded = t.map ? t.map->downloaded() : 0;
     if (r.state == State::Finished) downloaded = r.size;
-    return {r.id, r.request.url, r.finalPath, r.state, r.error, r.httpStatus, r.size, downloaded,
+    const std::string name = !r.finalPath.empty()          ? r.finalPath.filename().string()
+                             : !r.request.filename.empty() ? sanitizeFilename(r.request.filename)
+                                                           : pickFilename("", r.request.url);
+    return {r.id, r.request.url, name, r.mimeType, r.finalPath, r.state, r.error, r.httpStatus, r.size, downloaded,
             r.state == State::Downloading ? t.speed : 0, static_cast<int>(t.connections.size()), r.resumable};
   }
 
@@ -241,6 +246,7 @@ struct Engine::Impl {
 
   // Süren bir iş varsa true.
   bool tick(Clock::time_point now) {
+    startWaiting();
     if (now - lastThrottle >= kThrottleInterval) {
       lastThrottle = now;
       wakeThrottled();
@@ -364,6 +370,7 @@ struct Engine::Impl {
     std::string_view line(data, size * count);
     if (line.starts_with("HTTP/")) {
       c.etag.clear(), c.lastModified.clear(), c.disposition.clear(), c.contentRange.clear(), c.retryAfter.clear();
+      c.mimeType.clear();
       return line.size();
     }
     const size_t colon = line.find(':');
@@ -380,6 +387,7 @@ struct Engine::Impl {
     keep("Content-Disposition", c.disposition);
     keep("Content-Range", c.contentRange);
     keep("Retry-After", c.retryAfter);
+    keep("Content-Type", c.mimeType);
     return line.size();
   }
 
@@ -475,8 +483,11 @@ struct Engine::Impl {
     curl_easy_getinfo(c.easy, CURLINFO_EFFECTIVE_URL, &effective);
     const std::string name = r.request.filename.empty() ? pickFilename(c.disposition, effective ? effective : "")
                                                         : sanitizeFilename(r.request.filename);
+    const auto& chooseDir = static_cast<Impl*>(c.impl)->options.chooseDir;
+    r.mimeType = c.mimeType;
     try {
-      t.file = std::make_shared<PartFile>(PartFile::create(r.request.dir, name, size));
+      const auto dir = r.request.dir.empty() && chooseDir ? chooseDir(name, c.mimeType) : r.request.dir;
+      t.file = std::make_shared<PartFile>(PartFile::create(dir, name, size));
     } catch (const std::system_error& e) {
       c.verdict = fileErrorCode(e);
       return;
@@ -711,9 +722,30 @@ struct Engine::Impl {
     });
   }
 
-  void begin(Task& t) {
+  // İndirmeyi sıraya koyar; yer varsa hemen başlar.
+  void enqueue(Task& t) {
     if (t.finishing) return;
     if (!isHttpUrl(t.record.request.url)) return fail(t, ErrorCode::InvalidUrl);
+    t.waiting = true;
+    t.record.state = State::Queued;
+    t.record.error = ErrorCode::None;
+    t.record.httpStatus = 0;
+    save(t);
+    publish(t);
+  }
+
+  void startWaiting() {
+    auto running = std::ranges::count_if(tasks, [](const auto& p) { return p.second->active && !p.second->finishing; });
+    for (auto& [id, t] : tasks) {
+      if (maxActive > 0 && running >= maxActive) return;
+      if (!t->waiting) continue;
+      t->waiting = false;
+      begin(*t);
+      if (t->active && !t->finishing) ++running;
+    }
+  }
+
+  void begin(Task& t) {
     if (t.map && finishedBeforeCrash(t)) return;
     if (t.map && !t.record.resumable) reset(t);
     if (t.map && !reopen(t)) return fail(t, ErrorCode::FileError);
@@ -768,6 +800,12 @@ struct Engine::Impl {
   }
 
   void pause(Task& t) {
+    if (t.waiting) {
+      t.waiting = false;
+      t.record.state = State::Paused;
+      save(t);
+      return publish(t);
+    }
     if (!t.active || t.finishing) return;
     t.record.state = State::Paused;
     halt(t);
@@ -775,14 +813,14 @@ struct Engine::Impl {
   }
 
   void resume(Task& t) {
-    if (!t.active && t.record.state != State::Finished) begin(t);
+    if (!t.active && !t.waiting && t.record.state != State::Finished) enqueue(t);
   }
 
   void restart(Task& t) {
     if (t.finishing) return;
     if (t.active) halt(t);
     reset(t);
-    begin(t);
+    enqueue(t);
   }
 
   void refreshUrl(Task& t, std::string url) {
@@ -794,7 +832,7 @@ struct Engine::Impl {
       q.referer.clear();
     }
     q.url = std::move(url);
-    begin(t);
+    enqueue(t);
   }
 
   void remove(int64_t id, bool deletePart) {
@@ -839,7 +877,7 @@ int64_t Engine::add(DownloadRequest request) {
   }
   impl_->post([impl = impl_.get(), task, id] {
     Task& t = *(impl->tasks[id] = std::move(*task));
-    impl->begin(t);
+    impl->enqueue(t);
   });
   return id;
 }
@@ -855,7 +893,7 @@ void Engine::resume(int64_t id) {
 void Engine::resumeInterrupted() {
   impl_->post([impl = impl_.get()] {
     for (auto& [id, t] : impl->tasks)
-      if (t->record.state == State::Downloading) impl->resume(*t);
+      if (t->record.state == State::Downloading || t->record.state == State::Queued) impl->resume(*t);
   });
 }
 
@@ -874,6 +912,10 @@ void Engine::remove(int64_t id, bool deletePart) {
 
 void Engine::setRateLimit(int64_t bytesPerSec) {
   impl_->post([impl = impl_.get(), bytesPerSec] { impl->limiter.setLimit(bytesPerSec); });
+}
+
+void Engine::setMaxActive(int count) {
+  impl_->post([impl = impl_.get(), count] { impl->maxActive = count; });
 }
 
 std::vector<DownloadInfo> Engine::list() const {

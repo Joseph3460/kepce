@@ -64,7 +64,8 @@ constexpr const char* kSchema = R"sql(
     download_id INTEGER NOT NULL REFERENCES downloads(id) ON DELETE CASCADE,
     begin INTEGER NOT NULL, end INTEGER NOT NULL, pos INTEGER NOT NULL,
     PRIMARY KEY(download_id, begin)) WITHOUT ROWID;
-  PRAGMA user_version = 1;
+  ALTER TABLE downloads ADD COLUMN mime_type TEXT NOT NULL DEFAULT '';
+  PRAGMA user_version = 2;
 )sql";
 
 }  // namespace
@@ -92,7 +93,9 @@ Store::Store(const std::filesystem::path& db) {
       version = q.integer(0);
     }
     if (version == 0) exec((std::string("BEGIN;") + kSchema + "COMMIT;").c_str());
-    else if (version != 1) throw std::runtime_error("veritabanı daha yeni bir Kepçe sürümüne ait");
+    else if (version == 1)
+      exec("BEGIN; ALTER TABLE downloads ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 2; COMMIT;");
+    else if (version != 2) throw std::runtime_error("veritabanı daha yeni bir Kepçe sürümüne ait");
   } catch (...) {
     sqlite3_close(db_);
     if (lockFd_ >= 0) ::close(lockFd_);
@@ -114,12 +117,12 @@ void Store::writeRow(const DownloadRecord& r, int64_t id) {
   const DownloadRequest& q = r.request;
   Statement(db_,
             "UPDATE downloads SET url=?, dir=?, filename=?, cookie=?, referer=?, user_agent=?, connections=?,"
-            " final_path=?, state=?, error=?, http_status=?, size=?, resumable=?, etag=?, last_modified=? WHERE id=?")
+            " final_path=?, state=?, error=?, http_status=?, size=?, resumable=?, etag=?, last_modified=?, mime_type=? WHERE id=?")
       .bind(q.url).bind(q.dir.string()).bind(q.filename)
       .bind(r.state == State::Finished ? std::string() : q.cookie)
       .bind(q.referer).bind(q.userAgent).bind(q.connections).bind(r.finalPath.string())
       .bind(static_cast<int64_t>(r.state)).bind(static_cast<int64_t>(r.error)).bind(r.httpStatus)
-      .bind(r.size).bind(r.resumable).bind(r.etag).bind(r.lastModified).bind(id)
+      .bind(r.size).bind(r.resumable).bind(r.etag).bind(r.lastModified).bind(r.mimeType).bind(id)
       .step();
   Statement(db_, "DELETE FROM segments WHERE download_id=?").bind(id).step();
   for (const Segment& s : r.segments)
@@ -131,7 +134,7 @@ int64_t Store::insert(const DownloadRecord& r) {
   std::lock_guard lock(mutex_);
   exec("BEGIN IMMEDIATE");
   try {
-    Statement(db_, "INSERT INTO downloads VALUES(NULL,'','','','','','',0,'',0,0,0,0,0,'','')").step();
+    Statement(db_, "INSERT INTO downloads VALUES(NULL,'','','','','','',0,'',0,0,0,0,0,'','','')").step();
     const int64_t id = sqlite3_last_insert_rowid(db_);
     writeRow(r, id);
     exec("COMMIT");
@@ -167,7 +170,7 @@ std::vector<DownloadRecord> Store::loadAll() {
   std::vector<DownloadRecord> out;
   Statement q(db_,
               "SELECT id, url, dir, filename, cookie, referer, user_agent, connections, final_path, state, error,"
-              " http_status, size, resumable, etag, last_modified FROM downloads ORDER BY id");
+              " http_status, size, resumable, etag, last_modified, mime_type FROM downloads ORDER BY id");
   while (q.step()) {
     DownloadRecord r;
     r.id = q.integer(0);
@@ -180,6 +183,7 @@ std::vector<DownloadRecord> Store::loadAll() {
     r.resumable = q.integer(13) != 0;
     r.etag = q.text(14);
     r.lastModified = q.text(15);
+    r.mimeType = q.text(16);
     Statement s(db_, "SELECT begin, end, pos FROM segments WHERE download_id=? ORDER BY begin");
     s.bind(r.id);
     while (s.step()) r.segments.push_back({s.integer(0), s.integer(1), s.integer(2)});

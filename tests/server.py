@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
         size, seed = int(o.get("size", 1000)), int(o.get("seed", 0))
         begin, end, status = 0, size, 200
         headers = [(name, o[k]) for name, k in
-                   (("ETag", "etag"), ("Last-Modified", "modified"), ("Content-Disposition", "cd")) if k in o]
+                   (("ETag", "etag"), ("Content-Type", "type"), ("Last-Modified", "modified"), ("Content-Disposition", "cd")) if k in o]
         wanted = self.headers.get("Range")
         condition = self.headers.get("If-Range")
         if "ignore_if_range" not in o and condition and (condition.startswith("W/") or condition not in (o.get("etag"), o.get("modified"))):

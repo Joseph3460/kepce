@@ -11,7 +11,7 @@ namespace kepce {
 
 struct DownloadInfo {
   int64_t id = 0;
-  std::string url;
+  std::string url, name, mimeType;
   std::filesystem::path finalPath;
   State state = State::Queued;
   ErrorCode error = ErrorCode::None;
@@ -26,6 +26,8 @@ struct EngineOptions {
   std::filesystem::path dbPath;
   // Ağ iş parçacığında çağrılır; kısa sürmelidir. Engine işlevlerini çağırabilir.
   std::function<void(const DownloadInfo&)> onUpdate;
+  // İstekte klasör verilmemişse, dosya adı ve MIME türü öğrenilince sorulur (ağ iş parçacığında).
+  std::function<std::filesystem::path(const std::string& name, const std::string& mimeType)> chooseDir;
   std::vector<std::chrono::milliseconds> retryDelays{
       std::chrono::seconds(2), std::chrono::seconds(4), std::chrono::seconds(8), std::chrono::seconds(16),
       std::chrono::seconds(30)};
@@ -45,6 +47,7 @@ class Engine {
   void refreshUrl(int64_t id, std::string url);
   void remove(int64_t id, bool deletePart);  // bitmiş dosyaya dokunmaz
   void setRateLimit(int64_t bytesPerSec);    // 0: sınırsız
+  void setMaxActive(int count);              // aynı anda inecek dosya; 0: sınırsız
   std::vector<DownloadInfo> list() const;
 
  private:
