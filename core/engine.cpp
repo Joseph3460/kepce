@@ -39,6 +39,8 @@ struct Connection {
   bool checked = false;      // yanıt başlıkları doğrulandı
   bool segmentDone = false;
   ErrorCode verdict = ErrorCode::None;
+  int httpStatus = 0;
+  bool healthy() const { return checked && verdict == ErrorCode::None; }
   // Son yanıtın başlıkları (yönlendirmede sıfırlanır)
   std::string etag, lastModified, disposition, contentRange, retryAfter;
 
@@ -54,6 +56,10 @@ struct Task {
   std::shared_ptr<PartFile> file;
   std::vector<std::unique_ptr<Connection>> connections;
   bool finishing = false;
+  int limit = 1;     // şu an izin verilen bağlantı sayısı
+  bool everHealthy = false;  // bu oturumda en az bir geçerli yanıt geldi
+  int failures = 0;  // veri gelmeden art arda yaşanan hatalar
+  Clock::time_point nextConnectAt{};
   int64_t speedMark = 0;
   double speed = 0;
 };
@@ -206,7 +212,23 @@ struct Engine::Impl {
   // Görevin gereken bağlantılarını açar.
   void fill(Task& t) {
     if (t.record.state != State::Downloading || t.finishing) return;
-    if (t.connections.empty()) connect(t, -1);
+    if (Clock::now() < t.nextConnectAt) return;
+    if (!t.map) {
+      if (t.connections.empty()) connect(t, -1);
+      return;
+    }
+    while (static_cast<int>(t.connections.size()) < t.limit) {
+      // İlk yanıt doğrulanmadan sunucuya yeni istek yağdırılmaz.
+      if (!t.connections.empty() && !hasHealthy(t)) return;
+      if (!t.record.resumable && !t.connections.empty()) return;
+      const auto segment = t.map->claim();
+      if (!segment) return;
+      connect(t, *segment);
+    }
+  }
+
+  static bool hasHealthy(const Task& t) {
+    return std::ranges::any_of(t.connections, [](const auto& c) { return c->healthy(); });
   }
 
   void connect(Task& t, int segment) {
@@ -237,7 +259,13 @@ struct Engine::Impl {
     if (!q.cookie.empty()) set(CURLOPT_COOKIE, q.cookie.c_str());
 
     c.headerList = curl_slist_append(c.headerList, "Accept-Encoding: identity");
-    c.headerList = curl_slist_append(c.headerList, "Range: bytes=0-");
+    std::string range = "Range: bytes=0-";
+    if (segment >= 0) {
+      const Segment& s = t.map->at(segment);
+      c.requestedEnd = s.end;
+      range = "Range: bytes=" + std::to_string(s.pos) + "-" + std::to_string(s.end - 1);
+    }
+    c.headerList = curl_slist_append(c.headerList, range.c_str());
     set(CURLOPT_HTTPHEADER, c.headerList);
 
     set(CURLOPT_PRIVATE, &c);
@@ -299,6 +327,8 @@ struct Engine::Impl {
       const int64_t accepted = std::min<int64_t>(static_cast<int64_t>(n), s.end - s.pos);
       c.task->file->write(s.pos, data, static_cast<size_t>(accepted));
       map.advance(c.segment, accepted);
+      // Devam edilemeyen dosyada her deneme baştan başlar; sayaç sıfırlansa hiç bitmeyebilir.
+      if (c.task->record.resumable) c.task->failures = 0;
       if (s.pos + accepted == s.end) {
         c.segmentDone = true;
         // Parça bölündüyse sunucu göndermeyi sürdürür; bağlantı burada kesilir.
@@ -316,15 +346,33 @@ struct Engine::Impl {
   // Yanıt başlıklarını denetler; sorun varsa c.verdict'i doldurur.
   static void check(Connection& c) {
     c.checked = true;
-    checkProbe(c);
+    long status = 0;
+    curl_easy_getinfo(c.easy, CURLINFO_RESPONSE_CODE, &status);
+    c.httpStatus = static_cast<int>(status);
+    if (c.segment < 0) checkProbe(c);
+    else checkSegment(c);
+    if (c.healthy()) c.task->everHealthy = true;
+  }
+
+  static void checkSegment(Connection& c) {
+    const DownloadRecord& r = c.task->record;
+    if (c.httpStatus == 206) {
+      const auto range = parseContentRange(c.contentRange);
+      if (!range) c.verdict = ErrorCode::BadResponse;
+      else if (range->total != r.size) c.verdict = ErrorCode::RemoteChanged;
+      else if (range->begin != c.task->map->at(c.segment).pos) c.verdict = ErrorCode::BadResponse;
+    } else if (c.httpStatus == 200 || c.httpStatus == 416) {
+      c.verdict = ErrorCode::RemoteChanged;
+    } else {
+      c.verdict = ErrorCode::HttpStatus;
+    }
   }
 
   // İlk yanıt: boyutu öğrenir, dosyayı oluşturur ve ilk parçayı bu bağlantıya verir.
   static void checkProbe(Connection& c) {
     Task& t = *c.task;
     DownloadRecord& r = t.record;
-    long status = 0;
-    curl_easy_getinfo(c.easy, CURLINFO_RESPONSE_CODE, &status);
+    const int status = c.httpStatus;
     int64_t size = -1;
     bool resumable = false;
     if (status == 206) {
@@ -342,7 +390,6 @@ struct Engine::Impl {
     } else if (status == 416 && (c.contentRange.empty() || c.contentRange == "bytes */0")) {
       size = 0;  // boş dosyada "0-" aralığı karşılanamaz
     } else {
-      r.httpStatus = static_cast<int>(status);
       c.verdict = ErrorCode::HttpStatus;
       return;
     }
@@ -362,7 +409,6 @@ struct Engine::Impl {
     r.resumable = resumable;
     r.etag = c.etag;
     r.lastModified = c.lastModified;
-    r.httpStatus = 0;
     t.map.emplace(size);
     if (const auto id = t.map->claim()) {
       c.segment = *id;
@@ -378,20 +424,88 @@ struct Engine::Impl {
     Task& t = *c.task;
     if (!c.checked && result == CURLE_OK) check(c);
     const ErrorCode verdict = c.verdict;
-    if (result == CURLE_OK && verdict == ErrorCode::None && c.segment >= 0 && t.record.size < 0) t.map->markEof(c.segment);
+    const int status = c.httpStatus;
+    const bool didItsPart = c.healthy() && (result == CURLE_OK || c.segmentDone);
+    const auto wait = parseRetryAfter(c.retryAfter, std::time(nullptr)).value_or(0s);
+    if (result == CURLE_OK && c.healthy() && c.segment >= 0 && t.record.size < 0) t.map->markEof(c.segment);
     close(c);
 
-    if (verdict != ErrorCode::None) return fail(t, verdict);
     if (t.map && t.map->complete()) return finish(t);
+    if (didItsPart) return;
+    if (verdict == ErrorCode::DiskFull || verdict == ErrorCode::FileError) return fail(t, verdict);
+    if (verdict != ErrorCode::None) {
+      const bool busy = status == 429 || status == 503;
+      if (hasHealthy(t)) return refused(t, busy, wait);
+      const bool transient = busy || status == 408 || status == 500 || status == 502 || status == 504;
+      if (verdict == ErrorCode::HttpStatus && transient) return retry(t, verdict, status, wait);
+      // Bağlantı sayısını sınırlayan sunucu, az önce kapanan bağlantıyı hâlâ sayıyor olabilir.
+      // Link gerçekten ölmüşse kullanıcı uzun beklemesin diye yalnızca iki kez denenir.
+      if (verdict == ErrorCode::HttpStatus && t.everHealthy && t.record.resumable && t.failures < 2) {
+        t.limit = 1;
+        return retry(t, verdict, status, wait);
+      }
+      return fail(t, verdict, status);
+    }
     if (result == CURLE_UNSUPPORTED_PROTOCOL || result == CURLE_URL_MALFORMAT) return fail(t, ErrorCode::InvalidUrl);
     if (result == CURLE_TOO_MANY_REDIRECTS) return fail(t, ErrorCode::BadResponse);
-    fail(t, ErrorCode::Network);
+    if (result == CURLE_PEER_FAILED_VERIFICATION) return fail(t, ErrorCode::Network);
+    retry(t, ErrorCode::Network, 0, 0s);
   }
 
-  void fail(Task& t, ErrorCode error) {
+  // Sunucu ek bağlantı istemiyor; indirme çalışan bağlantılarla sürer.
+  void refused(Task& t, bool busy, std::chrono::seconds wait) {
+    const auto now = Clock::now();
+    if (busy) {
+      if (now < t.nextConnectAt) return;  // aynı anda gelen retler bir kez sayılır
+      t.limit = std::max(1, t.limit / 2);
+      t.nextConnectAt = now + std::max<Clock::duration>(wait, firstDelay());
+      return;
+    }
+    const auto healthy = std::ranges::count_if(t.connections, [](const auto& c) { return c->healthy(); });
+    t.limit = std::max(1, std::min(t.limit, static_cast<int>(healthy)));
+  }
+
+  Clock::duration firstDelay() const {
+    return options.retryDelays.empty() ? Clock::duration(1s) : Clock::duration(options.retryDelays.front());
+  }
+
+  void retry(Task& t, ErrorCode error, int status, std::chrono::seconds wait) {
+    const auto now = Clock::now();
+    if (!t.connections.empty()) {  // öteki bağlantılar sürüyor
+      t.nextConnectAt = std::max(t.nextConnectAt, now + firstDelay());
+      return;
+    }
+    if (t.failures >= static_cast<int>(options.retryDelays.size())) return fail(t, error, status);
+    t.nextConnectAt = now + std::max<Clock::duration>(wait, options.retryDelays[static_cast<size_t>(t.failures)]);
+    ++t.failures;
+    if (status == 429 || status == 503) t.limit = std::max(1, t.limit / 2);
+    if (!t.record.resumable) reset(t);
+  }
+
+  // Yarım veriyi siler; indirme baştan başlar.
+  void reset(Task& t) {
+    closeConnections(t);
+    DownloadRecord& r = t.record;
+    if (!r.finalPath.empty()) {
+      std::error_code ignored;
+      std::filesystem::remove(r.finalPath.string() + kPartSuffix, ignored);
+    }
+    t.map.reset();
+    t.file.reset();
+    r.finalPath.clear();
+    r.size = -1;
+    r.resumable = false;
+    r.etag.clear();
+    r.lastModified.clear();
+    r.segments.clear();
+    t.speedMark = 0;
+  }
+
+  void fail(Task& t, ErrorCode error, int status = 0) {
     closeConnections(t);
     t.record.state = State::Error;
     t.record.error = error;
+    t.record.httpStatus = status;
     save(t);
     publish(t);
   }
@@ -447,6 +561,11 @@ struct Engine::Impl {
     if (!isHttpUrl(t.record.request.url)) return fail(t, ErrorCode::InvalidUrl);
     t.record.state = State::Downloading;
     t.record.error = ErrorCode::None;
+    t.record.httpStatus = 0;
+    t.limit = t.record.request.connections;
+    t.everHealthy = false;
+    t.failures = 0;
+    t.nextConnectAt = {};
     t.speedMark = t.map ? t.map->downloaded() : 0;
     t.speed = 0;
     save(t);

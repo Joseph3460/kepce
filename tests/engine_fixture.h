@@ -36,7 +36,7 @@ struct EngineBox {
       if (i.id == id) return i;
     return {};
   }
-  bool until(const std::function<bool()>& done, int ms = 20000) const {
+  bool until(const std::function<bool()>& done, int ms = 10000) const {
     QElapsedTimer t;
     t.start();
     while (!done()) {
@@ -45,7 +45,7 @@ struct EngineBox {
     }
     return true;
   }
-  bool reaches(int64_t id, kepce::State s, int ms = 20000) const {
+  bool reaches(int64_t id, kepce::State s, int ms = 10000) const {
     const bool ok = until([&] { return info(id).state == s; }, ms);
     if (!ok) {
       const auto i = info(id);
