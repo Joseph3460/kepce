@@ -2,20 +2,24 @@
 
 Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla indirir, kesilen indirmeyi kaldığı yerden sürdürür.
 
-> **Erken aşama:** Şu an yalnızca indirme motoru ve komut satırı aracı var. Pencereli arayüz, tarayıcı eklentisi ve video indirme düğmesi yapım aşamasında.
+![Kepçe penceresi](docs/rapor/asamalar/02-arayuz/3-liste.png)
+
+> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Tarayıcı eklentisi, video indirme düğmesi ve zamanlama henüz yok.
 
 ## Derleme
 
-Gerekenler: C++20 derleyicisi, CMake, Ninja, libcurl, SQLite. Testler için ayrıca Qt 6 ve Python 3.
+Gerekenler: C++20 derleyicisi, CMake, Ninja, libcurl, SQLite, Qt 6.7+, Kirigami. Testler için ayrıca Python 3.
+Arayüzsüz derlemek için `-DKEPCE_GUI=OFF -DBUILD_TESTING=OFF` kullan.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
+cmake --install build --prefix ~/.local   # uygulama menüsüne ekler
 ```
 
 Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
 
-## Kullanım
+## Komut satırı
 
 ```sh
 build/cli/kepce-cli https://ornek.com/dosya.zip

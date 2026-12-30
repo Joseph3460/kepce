@@ -1,0 +1,112 @@
+// Arayüzü görünmez bir ekranda açıp PNG'lerini kaydeder: ui_shots KLASÖR
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "backend.h"
+#include "server_fixture.h"
+
+int problems = 0;
+void onMessage(QtMsgType type, const QMessageLogContext&, const QString& text) {
+  std::fprintf(stderr, "%s\n", qPrintable(text));
+  if (type >= QtWarningMsg && text.contains("qrc:")) ++problems;  // QML uyarısı
+}
+
+int main(int argc, char** argv) {
+  qInstallMessageHandler(onMessage);
+  QApplication app(argc, argv);
+  QIcon::setThemeName(argc > 2 ? argv[2] : "breeze-dark");
+  const QDir out(argv[1]);
+  QDir().mkpath(out.path());
+  QTemporaryDir tmp;
+  TestServer server;
+  Backend backend(tmp.filePath("k.db"), tmp.filePath("k.conf"));
+  backend.setDownloadFolder(tmp.filePath("İndirilenler"));
+  QQuickStyle::setStyle("org.kde.desktop");
+  qmlRegisterSingletonInstance("Kepce.Backend", 1, 0, "Backend", &backend);
+  QQmlApplicationEngine qml;
+  qml.load(QUrl("qrc:/shots/Main.qml"));
+  if (qml.rootObjects().isEmpty()) return 1;
+  auto* window = qobject_cast<QQuickWindow*>(qml.rootObjects().first());
+  const auto shot = [&](const char* name) {
+    QTest::qWait(700);
+    window->grabWindow().save(out.filePath(QString(name) + ".png"));
+  };
+  const auto dialog = [&](const char* method, QVariant a = {}) {
+    QMetaObject::invokeMethod(window, method, Q_ARG(QVariant, a));
+  };
+  const auto url = [&](const char* q) { return QString::fromStdString(server.url(q)); };
+
+  shot("1-bos");
+  dialog("openAddDialog", "https://ornek.com/dosyalar/ders%20kayd%C4%B1.mp4");
+  shot("2-link-ekle");
+  QTest::keyClick(window, Qt::Key_Escape);
+  backend.add(url("size=734003200&rate=400000&n=4"), "bekleyen.iso", {}, false);
+  backend.add(url("status=404"), "eski-link.zip");
+  backend.add(url("size=18874368"), "kitap.pdf");
+  backend.add(url("size=5242880&n=2"), "şarkı.flac");
+  QTest::qWait(800);
+  backend.add(url("size=419430400&rate=3000000"), "ders-kaydi.mp4");
+  backend.add(url("nolength=1&size=209715200&rate=2000000"), "canli-kayit.ts");
+  backend.add(url("size=209715200&rate=900000"), "oyun-yedegi-cok-uzun-bir-dosya-adi-olursa-ortadan-kisalir-mi-diye-bakiyoruz-2026.zip");
+  QTest::qWait(6000);
+  shot("3-liste");
+  for (const char* name : {"settingsDialog", "removeDialog"}) {
+    for (QObject* o : window->findChildren<QObject*>())
+      if (QString(o->metaObject()->className()).startsWith(name[0] == 's' ? "SettingsDialog" : "RemoveDialog"))
+        QMetaObject::invokeMethod(o, "open");
+    shot(name[0] == 's' ? "4-ayarlar" : "5-iptal");
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::qWait(400);
+  }
+  // Kullanıcının yapacağı gibi: linki onayla, düğmelere bas.
+  const auto check = [&](bool ok, const char* what) {
+    std::fprintf(stderr, "%s: %s\n", ok ? "TAMAM" : "HATA", what);
+    if (!ok) ++problems;
+  };
+  const auto status = [&] { return backend.downloads()->index(0, 0).data(DownloadModel::StateRole).toString(); };
+  const auto click = [&](const char* text) {  // en üstteki eşleşen düğme
+    QQuickItem* best = nullptr;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* i) {
+      if (!i->isVisible()) return;
+      if (i->property("text").toString() == text && i->inherits("QQuickAbstractButton") &&
+          (!best || i->mapToScene({}).y() < best->mapToScene({}).y()))
+        best = i;
+      for (QQuickItem* c : i->childItems()) walk(c);
+    };
+    walk(window->contentItem());
+    if (!best) return check(false, text);
+    QTest::mouseClick(window, Qt::LeftButton, {}, best->mapToScene({best->width() / 2, best->height() / 2}).toPoint());
+  };
+  dialog("openAddDialog", url("size=419430400&rate=2000000&n=9"));
+  QTest::qWait(400);
+  QTest::keyClick(window, Qt::Key_Return);
+  check(QTest::qWaitFor([&] { return backend.downloads()->rowCount() == 8 && status() == "queued"; }, 3000) ||
+            status() == "active", "Enter ile indirme eklendi");
+  QTest::qWait(500);
+  click("Duraklat");
+  check(QTest::qWaitFor([&] { return status() == "paused"; }, 3000), "Duraklat düğmesi");
+  click("Sürdür");
+  check(QTest::qWaitFor([&] { return status() == "queued" || status() == "active"; }, 3000), "Sürdür düğmesi");
+  QTest::qWait(400);
+  click("İptal et");
+  QTest::qWait(500);
+  click("İptal et ve sil");
+  check(QTest::qWaitFor([&] { return backend.downloads()->rowCount() == 7; }, 3000), "İptal et düğmesi");
+  dialog("openAddDialog", "bozuk link");
+  QTest::qWait(400);
+  QTest::keyClick(window, Qt::Key_Return);
+  shot("7-hatali-link");
+  check(backend.downloads()->rowCount() == 7, "Bozuk link eklenmedi");
+  QTest::keyClick(window, Qt::Key_Escape);
+  window->resize(window->minimumSize());
+  shot("6-dar");
+  return problems ? 2 : 0;
+}

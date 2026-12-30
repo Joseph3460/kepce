@@ -1,0 +1,178 @@
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import Kepce.Backend
+
+QQC2.ItemDelegate {
+    id: item
+
+    required property int index
+    required property var downloadId
+    required property string name
+    required property string status
+    required property real progress
+    required property string detail
+    required property string fix
+    required property string iconName
+    required property string url
+
+    signal removeRequested(var id, string name, string status)
+    signal refreshRequested(var id, string name)
+    signal message(string text)
+
+    readonly property bool running: status === "active" || status === "queued"
+
+    hoverEnabled: true
+    highlighted: false
+    down: false
+    leftPadding: Kirigami.Units.largeSpacing
+    rightPadding: Kirigami.Units.largeSpacing
+    topPadding: Kirigami.Units.largeSpacing
+    bottomPadding: Kirigami.Units.largeSpacing
+    Accessible.name: name + ", " + detail
+
+    onDoubleClicked: if (status === "done") item.message(Backend.openFile(downloadId))
+    onClicked: ListView.view.currentIndex = index
+
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: menu.popup()
+    }
+
+    component IconButton: QQC2.ToolButton {
+        display: QQC2.AbstractButton.IconOnly
+        QQC2.ToolTip.text: text
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+    }
+
+    contentItem: RowLayout {
+        spacing: Kirigami.Units.largeSpacing
+
+        Kirigami.Icon {
+            source: item.iconName
+            implicitWidth: Kirigami.Units.iconSizes.large
+            implicitHeight: Kirigami.Units.iconSizes.large
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                text: item.name
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                font.weight: Font.DemiBold
+            }
+            RowLayout {
+                visible: item.status !== "done" && (item.progress >= 0 || item.status === "active")
+                spacing: Kirigami.Units.largeSpacing
+                ProgressLine {
+                    Layout.fillWidth: true
+                    value: item.progress
+                    active: item.status === "active"
+                }
+                QQC2.Label {
+                    visible: item.progress >= 0
+                    text: "%" + Math.floor(item.progress * 100)
+                    horizontalAlignment: Text.AlignRight
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 2
+                    font.features: { "tnum": 1 }
+                }
+            }
+            RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.Icon {
+                    visible: item.status === "error" || item.status === "done"
+                    source: item.status === "error" ? "dialog-warning-symbolic" : "checkmark"
+                    color: item.status === "error" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor
+                    isMask: true
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: Kirigami.Units.iconSizes.small
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: item.detail
+                    elide: Text.ElideRight
+                    color: item.status === "error" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                    opacity: item.status === "error" ? 1 : 0.75
+                    font.features: { "tnum": 1 }
+                }
+            }
+        }
+
+        QQC2.Button {
+            visible: item.status === "done"
+            text: "Aç"
+            icon.name: "document-open"
+            onClicked: item.message(Backend.openFile(item.downloadId))
+        }
+        QQC2.Button {
+            visible: item.status === "done"
+            text: "Klasör"
+            icon.name: "folder-open"
+            onClicked: Backend.openFolder(item.downloadId)
+        }
+        QQC2.Button {
+            visible: item.status === "error"
+            text: item.fix === "refresh" ? "Linki yenile" : item.fix === "restart" ? "Baştan indir" : "Tekrar dene"
+            icon.name: item.fix === "refresh" ? "edit-link" : "view-refresh"
+            onClicked: {
+                if (item.fix === "refresh") item.refreshRequested(item.downloadId, item.name);
+                else if (item.fix === "restart") Backend.restart(item.downloadId);
+                else Backend.resume(item.downloadId);
+            }
+        }
+        IconButton {
+            visible: item.running
+            text: "Duraklat"
+            icon.name: "media-playback-pause"
+            onClicked: Backend.pause(item.downloadId)
+        }
+        IconButton {
+            visible: item.status === "paused"
+            text: "Sürdür"
+            icon.name: "media-playback-start"
+            onClicked: Backend.resume(item.downloadId)
+        }
+        IconButton {
+            text: item.status === "done" ? "Listeden kaldır" : "İptal et"
+            icon.name: "window-close"
+            onClicked: item.removeRequested(item.downloadId, item.name, item.status)
+        }
+    }
+
+    Kirigami.Separator {
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        opacity: 0.5
+    }
+
+    QQC2.Menu {
+        id: menu
+        QQC2.MenuItem {
+            text: "Linki kopyala"
+            icon.name: "edit-copy"
+            onTriggered: Backend.copyText(item.url)
+        }
+        QQC2.MenuItem {
+            text: "Linki yenile…"
+            icon.name: "edit-link"
+            enabled: item.status !== "done"
+            onTriggered: item.refreshRequested(item.downloadId, item.name)
+        }
+        QQC2.MenuItem {
+            text: "Baştan indir"
+            icon.name: "view-refresh"
+            onTriggered: Backend.restart(item.downloadId)
+        }
+        QQC2.MenuSeparator {}
+        QQC2.MenuItem {
+            text: item.status === "done" ? "Listeden kaldır…" : "İptal et…"
+            icon.name: "window-close"
+            onTriggered: item.removeRequested(item.downloadId, item.name, item.status)
+        }
+    }
+}

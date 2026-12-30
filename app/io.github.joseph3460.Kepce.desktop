@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kepçe
+GenericName=İndirme Yöneticisi
+Comment=Dosyaları hızlı indir, kaldığı yerden sürdür
+Exec=kepce %U
+Icon=io.github.joseph3460.Kepce
+Categories=Network;FileTransfer;Qt;KDE;
+Keywords=indir;download;idm;
+StartupNotify=true
+SingleMainWindow=true

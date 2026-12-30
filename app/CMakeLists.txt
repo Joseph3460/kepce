@@ -1,0 +1,27 @@
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Network DBus Svg)
+set(CMAKE_AUTOMOC ON)
+
+add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h)
+target_include_directories(kepce-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(kepce-ui PUBLIC kepce-core Qt6::Core Qt6::Gui Qt6::DBus)
+
+qt_policy(SET QTP0001 NEW)
+qt_policy(SET QTP0004 NEW)
+set(KEPCE_QML qml/Main.qml qml/Sidebar.qml qml/DownloadDelegate.qml qml/AddDialog.qml qml/RefreshDialog.qml
+    qml/ProgressLine.qml qml/RemoveDialog.qml qml/SettingsDialog.qml)
+foreach(file ${KEPCE_QML})
+  get_filename_component(name ${file} NAME)
+  set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})
+endforeach()
+
+add_executable(kepce main.cpp)
+qt_add_qml_module(kepce URI Kepce VERSION 1.0 QML_FILES ${KEPCE_QML})
+qt_add_resources(kepce kepce_icon PREFIX "/" FILES kepce.svg)
+target_link_libraries(kepce PRIVATE kepce-ui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Svg)
+target_compile_definitions(kepce PRIVATE KEPCE_VERSION="${PROJECT_VERSION}")
+
+include(GNUInstallDirs)
+install(TARGETS kepce)
+install(FILES io.github.joseph3460.Kepce.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES kepce.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+        RENAME io.github.joseph3460.Kepce.svg)

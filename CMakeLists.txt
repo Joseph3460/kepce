@@ -17,6 +17,10 @@ endif()
 
 add_subdirectory(core)
 add_subdirectory(cli)
+option(KEPCE_GUI "Pencereli arayüzü derle" ON)
+if(KEPCE_GUI)
+  add_subdirectory(app)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
