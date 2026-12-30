@@ -41,6 +41,13 @@ Kirigami.Dialog {
             onValueModified: Backend.maxActive = value
         }
 
+        QQC2.Button {
+            Kirigami.FormData.label: "Tarayıcı eklentisi:"
+            text: "Klasörünü aç"
+            icon.name: "folder-open"
+            onClicked: applicationWindow().tell(Backend.openExtensionFolder())
+        }
+
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: "Gelişmiş"

@@ -70,6 +70,7 @@ class Backend : public QObject {
   Q_INVOKABLE void clearFinished();  // dosyalara dokunmaz
   Q_INVOKABLE QString openFile(qint64 id);
   Q_INVOKABLE void openFolder(qint64 id);
+  Q_INVOKABLE QString openExtensionFolder() const;
   Q_INVOKABLE QString clipboardUrl() const;  // panoda link yoksa boş
   Q_INVOKABLE void copyText(const QString& text) const;
   Q_INVOKABLE QString suggestedName(const QString& url) const;

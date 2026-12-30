@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>Kepçe</title>
+<style>
+  :root { color-scheme: light dark; --soluk: color-mix(in srgb, CanvasText 65%, Canvas); }
+  body { width: 270px; margin: 0; padding: 14px; font: 14px/1.45 system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  header img { width: 32px; height: 32px; }
+  h1 { font-size: 16px; margin: 0; }
+  #durum { color: var(--soluk); font-size: 12px; }
+  #durum.hata { color: light-dark(#b3261e, #ff8a80); }
+  label { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); cursor: pointer; }
+  label span { flex: 1; overflow-wrap: anywhere; }
+  input { width: 18px; height: 18px; accent-color: #1b8f84; }
+  label:has(input:disabled) { opacity: .5; cursor: default; }
+</style>
+<header>
+  <img src="icon-128.png" alt="">
+  <div><h1>Kepçe</h1><div id="durum" role="status">Denetleniyor…</div></div>
+</header>
+<label><span>İndirmeleri Kepçe'ye aktar</span><input type="checkbox" id="acik"></label>
+<label><span id="siteAdi">Bu sitede çalış</span><input type="checkbox" id="site"></label>
+<script src="rules.js"></script>
+<script src="popup.js"></script>
+</html>

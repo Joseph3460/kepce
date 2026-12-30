@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "browsers.h"
 #include "ipc.h"
 #include "server_fixture.h"
 
@@ -129,6 +130,19 @@ class TestIpc : public QObject {
     QCOMPARE(ask({{"type", "show"}})["ok"].toBool(true), false);
     QCOMPARE(ask({{"type", "download"}, {"url", "file:///etc/passwd"}})["ok"].toBool(true), false);
     QCOMPARE(ask({{"type", "ping"}})["ok"].toBool(), true);
+  }
+  void registersOnlyWithInstalledBrowsers() {
+    const QString home = tmp_->path();
+    QDir().mkpath(home + "/.mozilla");
+    QDir().mkpath(home + "/.config/google-chrome");
+    QCOMPARE(registerWithBrowsers(home, "/yok/kepce-host").size(), 0);
+    const QStringList written = registerWithBrowsers(home, KEPCE_HOST);
+    QCOMPARE(written.size(), 2);
+    QFile f(home + "/.config/google-chrome/NativeMessagingHosts/io.github.joseph3460.kepce.json");
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(f.readAll())["path"].toString(), KEPCE_HOST);
+    QVERIFY(!QDir(home + "/.config/chromium").exists());
+    QCOMPARE(registerWithBrowsers(home, KEPCE_HOST).size(), 0);  // değişmediyse yazmaz
   }
   void secondCopyShowsWindow() {
     QSignalSpy shown(ipc_.get(), &Ipc::showRequested);

@@ -13,6 +13,7 @@
 #include <QSystemTrayIcon>
 
 #include "backend.h"
+#include "browsers.h"
 #include "ipc.h"
 
 namespace {
@@ -67,6 +68,7 @@ int main(int argc, char** argv) {
   // Veritabanı kilidini aldığımıza göre kalan soket eski bir çökmedendir; Ipc onu temizler.
   Ipc ipc(*backend);
   ipc.listen(Ipc::defaultName());
+  registerWithBrowsers(QDir::homePath(), app.applicationDirPath() + "/kepce-host");
 
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("org.kde.desktop");
   qmlRegisterSingletonInstance("Kepce.Backend", 1, 0, "Backend", backend.get());

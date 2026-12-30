@@ -45,6 +45,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/file.bin":
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            return self.do_GET()
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
         with lock:
             overrides.update(parse_qsl(urlsplit(self.path).query, keep_blank_values=True))
@@ -87,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
         size, seed = int(o.get("size", 1000)), int(o.get("seed", 0))
         begin, end, status = 0, size, 200
         headers = [(name, o[k]) for name, k in
-                   (("ETag", "etag"), ("Content-Type", "type"), ("Last-Modified", "modified"), ("Content-Disposition", "cd")) if k in o]
+                   (("Set-Cookie", "setcookie"), ("ETag", "etag"), ("Content-Type", "type"), ("Last-Modified", "modified"), ("Content-Disposition", "cd")) if k in o]
         wanted = self.headers.get("Range")
         condition = self.headers.get("If-Range")
         if "ignore_if_range" not in o and condition and (condition.startswith("W/") or condition not in (o.get("etag"), o.get("modified"))):

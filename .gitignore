@@ -1,3 +1,4 @@
 build*/
+extension/dist/
 __pycache__/
 .superpowers/

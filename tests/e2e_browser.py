@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Eklentiyi gerçek tarayıcıda dener. tests/virtual_desktop.sh içinde, geçici HOME ile çalışır.
+Kullanım: e2e_browser.py KEPCE_DERLEME_KLASORU zen-browser|firefox|google-chrome-stable"""
+import atexit
+import fcntl
+import json
+import os
+import select
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+build, browser = Path(sys.argv[1]).resolve(), sys.argv[2]
+home = Path(tempfile.mkdtemp())
+down, kepce_dir = home / "tarayici", home / "kepce"
+for d in (down, kepce_dir, home / ".mozilla", home / ".config/mozilla", home / ".config/zen", home / ".config/google-chrome",
+          home / ".config/kepce"):
+    d.mkdir(parents=True, exist_ok=True)
+(home / ".config/kepce/kepce.conf").write_text(f"[General]\nklasor={kepce_dir}\nkategoriKlasorleri=false\n")
+for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+    os.environ.pop(name, None)
+os.environ |= {"HOME": str(home), "KEPCE_SOCKET": str(home / "soket"), "MOZ_ENABLE_WAYLAND": "1"}
+
+server = subprocess.Popen([sys.executable, ROOT / "tests/server.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+base = f"http://127.0.0.1:{server.stdout.readline().strip()}"
+failures = 0
+started = []
+PORT = 28280 if browser == "firefox" else 28281
+
+
+def log():
+    return json.load(urllib.request.urlopen(base + "/log"))
+
+
+def check(ok, what):
+    global failures
+    failures += not ok
+    print("TAMAM" if ok else "HATA", browser, what, flush=True)
+
+
+def wait(condition, seconds=15):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if condition():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+class Marionette:
+    def __init__(self, port):
+        assert wait(lambda: self.connect(port), 30), "tarayıcı açılmadı"
+        self.n = 0
+        self.read()
+
+    def connect(self, port):
+        try:
+            self.s = socket.create_connection(("127.0.0.1", port), 1)
+            self.s.settimeout(30)
+            return True
+        except OSError:
+            return False
+
+    def read(self):
+        size = b""
+        while not size.endswith(b":"):
+            size += self.s.recv(1)
+        data = b""
+        while len(data) < int(size[:-1]):
+            data += self.s.recv(65536)
+        return json.loads(data)
+
+    def call(self, name, **params):
+        self.n += 1
+        data = json.dumps([0, self.n, name, params]).encode()
+        self.s.sendall(str(len(data)).encode() + b":" + data)
+        _, _, error, result = self.read()
+        if error:
+            raise RuntimeError(error)
+        return result
+
+
+class Firefox:
+    def __init__(self):
+        profile = home / "profil"
+        profile.mkdir()
+        prefs = {"browser.download.folderList": 2, "browser.download.dir": str(down), "marionette.port": PORT,
+                 "browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False,
+                 "app.update.enabled": False, "browser.startup.page": 0, "browser.startup.homepage": "about:blank",
+                 "browser.newtabpage.enabled": False, "browser.aboutwelcome.enabled": False, "zen.welcome-screen.seen": True}
+        (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+        self.p = subprocess.Popen([browser, "--headless", "--marionette", "--no-remote", "--profile", profile],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        started.append(self.p)
+        self.m = Marionette(PORT)
+        self.m.call("WebDriver:NewSession", capabilities={"alwaysMatch": {"pageLoadStrategy": "none"}})
+        self.m.call("Addon:Install", path=str(ROOT / "extension/dist/kepce-firefox.xpi"), temporary=True)
+
+    def go(self, url):  # Navigate, indirmeye dönüşen sayfanın yüklenmesini boşuna bekler
+        self.script(f"setTimeout(() => location.href = {json.dumps(url)}, 50)")
+
+    def script(self, code):
+        self.m.call("WebDriver:ExecuteScript", script=code, args=[])
+
+    def close(self):
+        self.p.terminate()
+
+
+class Chrome:
+    def __init__(self):
+        self.r, theirs = os.pipe()
+        mine, self.w = os.pipe()
+        # Chrome, varsayılan profil klasöründe uzaktan denetime izin vermez.
+        profile = home / "chrome-profil"
+        (profile / "Default").mkdir(parents=True)
+        (profile / "NativeMessagingHosts").symlink_to(home / ".config/google-chrome/NativeMessagingHosts")
+        (profile / "Default/Preferences").write_text(json.dumps({"download": {"default_directory": str(down)}}))
+
+        def fds():
+            a, b = fcntl.fcntl(mine, fcntl.F_DUPFD, 50), fcntl.fcntl(theirs, fcntl.F_DUPFD, 50)
+            os.dup2(a, 3), os.dup2(b, 4)
+
+        self.p = subprocess.Popen([browser, "--headless=new", "--no-first-run", "--password-store=basic", f"--user-data-dir={profile}",
+                                   "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "about:blank"],
+                                  preexec_fn=fds, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        started.append(self.p)
+        self.n, self.buffer = 0, b""
+        os.close(theirs), os.close(mine)
+        print("chrome sürümü", self.call("Browser.getVersion")["product"], flush=True)
+        self.call("Extensions.loadUnpacked", path=str(ROOT / "extension/dist/chrome"))
+
+    def call(self, method, session=None, **params):
+        self.n += 1
+        message = {"id": self.n, "method": method, "params": params} | ({"sessionId": session} if session else {})
+        os.write(self.w, json.dumps(message).encode() + b"\0")
+        while True:
+            while b"\0" not in self.buffer:
+                if not select.select([self.r], [], [], 20)[0]:
+                    raise TimeoutError(method)
+                self.buffer += os.read(self.r, 65536)
+            line, self.buffer = self.buffer.split(b"\0", 1)
+            reply = json.loads(line)
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise RuntimeError(reply["error"])
+                return reply["result"]
+
+    def go(self, url):
+        self.call("Target.createTarget", url=url)
+
+    def script(self, code):
+        page = self.call("Target.createTarget", url=base + "/log")
+        session = self.call("Target.attachToTarget", targetId=page["targetId"], flatten=True)["sessionId"]
+        time.sleep(1)
+        self.call("Runtime.evaluate", session, expression=code, userGesture=True)
+
+    def close(self):
+        self.p.terminate()
+
+
+atexit.register(lambda: [p.terminate() for p in started if p.poll() is None])
+kepce = subprocess.Popen([build / "app/kepce", "--background"])  # köprüyü tarayıcılara tanıtır
+wait(lambda: (home / "soket").exists())
+kepce.terminate()  # bundan sonra uygulamayı köprü kendisi açmalı
+kepce.wait()
+b = Chrome() if "chrome" in browser else Firefox()
+time.sleep(2)
+
+ZIP = "/file.bin?type=application/zip&cd=attachment;%20filename="
+b.go(base + "/file.bin?size=20&type=text/html&setcookie=oturum%3Dgizli")  # siteye "giriş yap"
+time.sleep(1)
+
+b.go(base + ZIP + "buyuk.zip&size=8000000&rate=1000000")
+check(wait(lambda: (kepce_dir / "buyuk.zip").exists(), 25), "Kepçe kapalıyken bile indirmeyi devraldı")
+check((kepce_dir / "buyuk.zip").exists() and (kepce_dir / "buyuk.zip").stat().st_size == 8000000, "dosya tam")
+check(not any("buyuk" in p.name for p in down.iterdir()), "tarayıcıda kopya kalmadı")
+ours = [e for e in log() if "buyuk" in e["path"] and e["headers"].get("accept-encoding") == "identity"]
+check(bool(ours) and all(e["headers"].get("cookie") == "oturum=gizli" for e in ours), "oturum çerezi iletildi")
+
+b.go(base + ZIP + "kucuk.zip&size=1000")
+check(wait(lambda: (down / "kucuk.zip").exists()), "küçük dosya tarayıcıda kaldı")
+
+# Yalnızca tarayıcının ilk isteğine izin veren sunucu: Kepçe alamaz, tarayıcı sürdürmeli
+b.go(base + ZIP + "tek.zip&size=6000000&rate=2000000&max_conn=1&over_status=403")
+check(wait(lambda: (down / "tek.zip").exists() and (down / "tek.zip").stat().st_size == 6000000), "Kepçe alamayınca tarayıcı bitirdi")
+check(not (kepce_dir / "tek.zip").exists(), "Kepçe'de iz kalmadı")
+
+b.go(base + "/file.bin?size=20&type=text/html")
+time.sleep(1)
+b.script("const f=document.createElement('form');f.method='POST';f.action='%s';document.body.append(f);f.submit()"
+         % (base + ZIP + "form.zip&size=3000000"))
+check(wait(lambda: (down / "form.zip").exists()), "form yanıtı tarayıcıda kaldı")
+time.sleep(1)
+check(not (kepce_dir / "form.zip").exists(), "form yanıtına Kepçe karışmadı")
+
+b.close()
+for proc in Path("/proc").glob("[0-9]*"):  # yalnızca bu denemenin köprüyle açılan Kepçe'si
+    try:
+        if os.readlink(proc / "exe") == str(build / "app/kepce") and f"KEPCE_SOCKET={home}/soket".encode() in (proc / "environ").read_bytes():
+            os.kill(int(proc.name), 15)
+    except OSError:
+        pass
+server.stdin.close()
+print("SONUÇ", browser, "hata:", failures, flush=True)
+sys.exit(bool(failures))

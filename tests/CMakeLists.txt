@@ -63,3 +63,5 @@ if(TARGET kepce-ui)
   target_link_libraries(ui_shots PRIVATE kepce-ui Qt6::Widgets Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test)
   target_compile_definitions(ui_shots PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
+
+add_test(NAME test_extension COMMAND node --test ${PROJECT_SOURCE_DIR}/extension/test/rules.test.js)

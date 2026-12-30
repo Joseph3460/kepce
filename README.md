@@ -4,7 +4,7 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 ![Kepçe penceresi](docs/rapor/asamalar/02-arayuz/3-liste.png)
 
-> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Tarayıcı eklentisi, video indirme düğmesi ve zamanlama henüz yok.
+> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Video indirme düğmesi ve zamanlama henüz yok.
 
 ## Derleme
 
@@ -18,6 +18,16 @@ cmake --install build --prefix ~/.local   # uygulama menüsüne ekler
 ```
 
 Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
+
+## Tarayıcı eklentisi
+
+Önce Kepçe'yi bir kez aç; tarayıcılara kendini tanıtır. Eklenti dosyaları `share/kepce/eklenti` içindedir (Ayarlar → Tarayıcı eklentisi).
+
+- **Zen:** `about:config` içinde `xpinstall.signatures.required` değerini `false` yap, sonra `kepce-firefox.xpi` dosyasını pencereye sürükle.
+- **Firefox:** İmzasız eklenti yalnızca geçici kurulur: `about:debugging` → Bu Firefox → Geçici eklenti yükle.
+- **Chrome:** `chrome://extensions` → Geliştirici modu → Paketlenmemiş öğe yükle → `chrome` klasörü.
+
+1 MB'den küçük dosyalar, gizli pencereler ve form yanıtları tarayıcıda kalır. Kepçe dosyayı alamazsa indirmeyi tarayıcı sürdürür.
 
 ## Komut satırı
 
@@ -37,4 +47,5 @@ Parçalı indirme, sunucu bağlantı başına hızı sınırladığında işe ya
 
 ```sh
 tests/run_all.sh
+tests/virtual_desktop.sh "python3 tests/e2e_browser.py build zen-browser"   # gerçek tarayıcıda
 ```

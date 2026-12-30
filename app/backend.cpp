@@ -305,6 +305,13 @@ void Backend::openFolder(qint64 id) {
   QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).path()));
 }
 
+QString Backend::openExtensionFolder() const {
+  const QString folder = QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../share/kepce/eklenti");
+  if (!QDir(folder).exists()) return "Eklenti klasörü bulunamadı; Kepçe kurulmadan çalıştırılıyor olabilir.";
+  QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+  return {};
+}
+
 QString Backend::clipboardUrl() const { return cleanUrl(QGuiApplication::clipboard()->text()); }
 void Backend::copyText(const QString& text) const { QGuiApplication::clipboard()->setText(text); }
 

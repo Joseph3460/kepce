@@ -1,0 +1,17 @@
+{
+  "manifest_version": 2,
+  "name": "Kepçe",
+  "version": "0.1.0",
+  "description": "Tarayıcıdaki indirmeleri Kepçe indirme yöneticisine aktarır.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kepce@joseph3460.github.io",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "permissions": ["downloads", "nativeMessaging", "cookies", "contextMenus", "storage", "notifications", "webRequest", "<all_urls>"],
+  "icons": { "128": "icon-128.png" },
+  "background": { "scripts": ["rules.js", "background.js"] },
+  "browser_action": { "default_title": "Kepçe", "default_icon": "icon-128.png", "default_popup": "popup.html" }
+}

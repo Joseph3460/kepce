@@ -1,7 +1,7 @@
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Network DBus Svg)
 set(CMAKE_AUTOMOC ON)
 
-add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h ipc.cpp ipc.h)
+add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h ipc.cpp ipc.h browsers.cpp browsers.h)
 target_include_directories(kepce-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kepce-ui PUBLIC kepce-core Qt6::Core Qt6::Gui Qt6::DBus Qt6::Network)
 
@@ -25,6 +25,9 @@ target_compile_definitions(kepce PRIVATE KEPCE_VERSION="${PROJECT_VERSION}")
 
 include(GNUInstallDirs)
 install(TARGETS kepce kepce-host)
+add_custom_target(kepce-eklenti ALL COMMAND ${PROJECT_SOURCE_DIR}/extension/paketle.sh VERBATIM)
+install(FILES ${PROJECT_SOURCE_DIR}/extension/dist/kepce-firefox.xpi DESTINATION ${CMAKE_INSTALL_DATADIR}/kepce/eklenti)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/extension/dist/chrome DESTINATION ${CMAKE_INSTALL_DATADIR}/kepce/eklenti)
 install(FILES io.github.joseph3460.Kepce.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES kepce.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.joseph3460.Kepce.svg)
