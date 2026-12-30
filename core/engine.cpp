@@ -735,13 +735,14 @@ struct Engine::Impl {
   }
 
   void startWaiting() {
-    auto running = std::ranges::count_if(tasks, [](const auto& p) { return p.second->active && !p.second->finishing; });
+    // Diske yazılmayı bekleyen biten dosya da yer tutar.
+    auto running = std::ranges::count_if(tasks, [](const auto& p) { return p.second->active; });
     for (auto& [id, t] : tasks) {
       if (maxActive > 0 && running >= maxActive) return;
       if (!t->waiting) continue;
       t->waiting = false;
       begin(*t);
-      if (t->active && !t->finishing) ++running;
+      if (t->active) ++running;
     }
   }
 
