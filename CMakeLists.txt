@@ -16,6 +16,7 @@ if(KEPCE_SANITIZE)
 endif()
 
 add_subdirectory(core)
+add_subdirectory(cli)
 
 include(CTest)
 if(BUILD_TESTING)
