@@ -1,17 +1,14 @@
-// Büyük video ve seslerin üstünde "İndir" düğmesi gösterir. Her çerçevede çalışır.
+// Görünen her videonun sağ üstüne küçük bir indirme simgesi koyar. Her çerçevede çalışır.
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
   const Rules = globalThis.KepceRules;
+  const badges = new Map(); // medya öğesi -> { box, icon, menu, busy }
   let settings = null;
-  let media = null; // düğmenin ait olduğu öğe
-  let host = null;
-  let menu = null;
-  let button = null;
-  let hideTimer = 0;
-  let busy = false;
+  let layer = null;
+  let shadowHosts = [];
+  let lastDeepScan = 0;
 
-  const refresh = () => api.storage.local.get(Rules.DEFAULTS).then((s) => (settings = s));
-  refresh();
+  const refresh = () => api.storage.local.get(Rules.DEFAULTS).then((s) => ((settings = s), update()));
   api.storage.onChanged.addListener(refresh);
 
   // Sayfanın güvenlik kuralları <style> etiketini engelleyebilir; stiller tek tek verilir.
@@ -22,16 +19,14 @@
     return e;
   }
 
-  const buttonStyle = {
-    all: "initial", display: "block", "box-sizing": "border-box", cursor: "pointer", color: "#fff",
-    background: "#12776f", font: "600 13px/1.3 system-ui, sans-serif", padding: "7px 12px", "border-radius": "8px",
-    "box-shadow": "0 2px 8px rgba(0,0,0,.45)", "text-align": "left", "white-space": "nowrap",
-  };
-
-  function makeButton(text, onClick, extra = {}) {
-    const b = el("button", { ...buttonStyle, ...extra }, text);
+  function makeButton(label, styles, onClick) {
+    const b = el("button", {
+      all: "initial", "box-sizing": "border-box", cursor: "pointer", color: "#fff", "text-align": "left",
+      font: "600 13px/1.3 system-ui, sans-serif", "border-radius": "8px", "box-shadow": "0 1px 5px rgba(0,0,0,.5)", ...styles,
+    });
     b.type = "button";
-    b.addEventListener("focus", () => b.style.setProperty("outline", "2px solid #ffd166"));
+    b.setAttribute("aria-label", label);
+    b.addEventListener("focus", () => b.matches(":focus-visible") && b.style.setProperty("outline", "2px solid #ffd166"));
     b.addEventListener("blur", () => b.style.removeProperty("outline"));
     b.addEventListener("click", (event) => {
       event.preventDefault();
@@ -41,102 +36,186 @@
     return b;
   }
 
-  function build() {
-    host = el("div", { all: "initial", position: "fixed", "z-index": "2147483647", display: "none" });
-    host.id = "kepce-dugme";
-    const root = host.attachShadow({ mode: "closed" });
-    button = makeButton("⬇ İndir", choose);
-    menu = el("div", { display: "none", "margin-top": "6px", gap: "4px", "flex-direction": "column" });
-    root.append(button, menu);
-    // Düğmeye basmak oynatıcıyı durdurmasın.
-    for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "dblclick"])
-      host.addEventListener(type, (event) => event.stopPropagation());
-    document.documentElement.append(host);
+  function arrow() {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    const path = document.createElementNS(NS, "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "18", height: "18" })) svg.setAttribute(k, v);
+    for (const [k, v] of Object.entries({
+      d: "M12 4v10M7.5 10l4.5 4.5L16.5 10M5 19h14", fill: "none", stroke: "#fff", "stroke-width": "2.4",
+      "stroke-linecap": "round", "stroke-linejoin": "round",
+    })) path.setAttribute(k, v);
+    svg.append(path);
+    return svg;
   }
 
-  function say(text, seconds = 0) {
-    button.textContent = text;
-    if (seconds) setTimeout(() => !busy && button && (button.textContent = "⬇ İndir"), seconds * 1000);
+  function item(text, onClick) {
+    const b = makeButton(text, { display: "block", background: "#22303a", padding: "8px 12px", "white-space": "nowrap" }, onClick);
+    b.textContent = text;
+    return b;
   }
 
-  async function request(message) {
-    busy = true;
-    menu.style.setProperty("display", "none");
-    say("Kepçe'ye gönderiliyor…");
+  function note(badge, text, seconds) {
+    const line = el("div", {
+      all: "initial", display: "block", color: "#fff", background: "#22303a", padding: "8px 12px", "border-radius": "8px",
+      font: "600 13px/1.35 system-ui, sans-serif", "max-width": "260px", "box-shadow": "0 1px 5px rgba(0,0,0,.5)",
+    }, text);
+    line.setAttribute("role", "status");
+    openMenu(badge, [line]);
+    clearTimeout(badge.timer);
+    if (seconds) badge.timer = setTimeout(() => closeMenu(badge), seconds * 1000);
+  }
+
+  function openMenu(badge, children) {
+    clearTimeout(badge.timer);
+    badge.menu.replaceChildren(...children);
+    badge.menu.style.setProperty("display", "flex");
+    badge.icon.style.setProperty("opacity", "1");
+  }
+
+  function closeMenu(badge) {
+    badge.menu.style.setProperty("display", "none");
+    badge.icon.style.setProperty("opacity", "0.8");
+  }
+
+  const isOpen = (badge) => badge.menu.style.getPropertyValue("display") !== "none";
+
+  async function request(badge, message) {
+    badge.busy = true;
+    note(badge, "Kepçe'ye gönderiliyor…");
     const reply = await api.runtime.sendMessage(message).catch(() => null);
-    busy = false;
-    say(reply?.ok ? "✓ Kepçe'ye eklendi" : reply?.error || "Kepçe'ye ulaşılamadı", 5);
-    scheduleHide(5000);
+    badge.busy = false;
+    note(badge, reply?.ok ? "✓ Kepçe'ye eklendi" : reply?.error || "Kepçe'ye ulaşılamadı", 5);
   }
 
-  function choose() {
-    if (busy) return;
+  function toggle(media, badge) {
+    if (badge.busy) return;
+    if (isOpen(badge)) return closeMenu(badge);
+    for (const other of badges.values()) if (!other.busy) closeMenu(other);
     const choice = Rules.mediaChoice(media, location.href);
-    if (choice.kind === "protected") return say("Bu yayın kopya korumalı", 4);
-    if (choice.kind === "file") return request({ type: "file", url: choice.url });
-    const open = menu.style.getPropertyValue("display") === "none";
-    menu.style.setProperty("display", open ? "flex" : "none");
-    if (!open) return;
-    menu.replaceChildren(
-      ...Rules.QUALITIES.filter(([id]) => media.tagName === "VIDEO" || id === "audio").map(([quality, label]) =>
-        makeButton(label, () => request({ type: "video", url: choice.url, title: document.title, quality }), {
-          background: "#22303a",
-        })
-      )
+    if (choice.kind === "protected") return note(badge, "Bu yayın kopya korumalı, indirilemez.", 5);
+    const message = {
+      type: choice.kind,
+      url: choice.url,
+      page: Rules.permalink(linksAround(media), location.href),
+      title: document.title,
+      // Bu çerçevenin istediği yayın listeleri, en yeni başta.
+      manifests: performance.getEntriesByType("resource").map((r) => r.name).filter((u) => Rules.isManifest(u)).reverse().slice(0, 6),
+      duration: Number.isFinite(media.duration) ? media.duration : 0,
+    };
+    const audioOnly = media.tagName === "AUDIO";
+    const options = Rules.QUALITIES.filter(([id]) =>
+      choice.kind === "file" ? id === "best" : !audioOnly || id === "audio"
     );
-    place();
+    openMenu(badge, options.map(([quality, label]) => item(label, () => request(badge, { ...message, quality }))));
   }
 
-  function place() {
-    const box = media.getBoundingClientRect();
-    const width = host.offsetWidth || 90;
-    const left = Math.min(box.right, innerWidth) - width - 12;
-    host.style.setProperty("left", Math.max(4, left) + "px");
-    host.style.setProperty("top", Math.max(4, box.top + (media.tagName === "AUDIO" ? -36 : 12)) + "px");
-  }
-
-  function hide() {
-    if (!host || busy) return;
-    host.style.setProperty("display", "none");
-    menu.style.setProperty("display", "none");
-    media = null;
-  }
-
-  function scheduleHide(ms = 2500) {
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => (menu?.style.getPropertyValue("display") === "flex" ? scheduleHide() : hide()), ms);
-  }
-
-  function show(target) {
-    if (!host || !host.isConnected) build();
-    if (media !== target) {
-      media = target;
-      menu.style.setProperty("display", "none");
-      button.textContent = "⬇ İndir";
+  // X, Instagram gibi akışlarda her gönderinin kendi adresi vardır.
+  function linksAround(media) {
+    let node = media;
+    while (node) {
+      const post = node.closest?.("article, [role=article], [data-testid=tweet]");
+      if (post) return [...post.querySelectorAll("a[href]")].map((a) => a.href);
+      node = node.getRootNode?.().host;
     }
-    host.style.setProperty("display", "block");
-    place();
-    scheduleHide();
+    return [];
   }
 
-  // Oynatıcılar videonun üstünü başka öğelerle kapladığı için imleç konumu öğelerin alanıyla karşılaştırılır.
-  let last = 0;
-  document.addEventListener(
-    "mousemove",
-    (event) => {
-      const now = performance.now();
-      if (now - last < 100 || busy) return;
-      last = now;
-      if (!settings?.enabled || !settings.videoButton || Rules.isExcluded(location.href, settings.excluded)) return hide();
-      if (event.composedPath().includes(host)) return scheduleHide();
-      const target = [...document.querySelectorAll("video, audio[controls]")].find((m) => {
-        const box = m.getBoundingClientRect();
-        return Rules.bigEnough(m.tagName, box) && event.clientX >= box.left && event.clientX <= box.right &&
-          event.clientY >= box.top && event.clientY <= box.bottom;
-      });
-      if (target) show(target);
-    },
-    { capture: true, passive: true }
-  );
-  document.addEventListener("scroll", () => media && !busy && place(), { capture: true, passive: true });
+  function addBadge(media) {
+    const box = el("div", {
+      all: "initial", position: "fixed", display: "none", "flex-direction": "column", "align-items": "flex-end", gap: "6px",
+      "pointer-events": "auto",
+    });
+    const badge = { box, busy: false, timer: 0 };
+    badge.icon = makeButton("Videoyu Kepçe ile indir", {
+      display: "flex", "align-items": "center", "justify-content": "center", width: "30px", height: "30px",
+      background: "#12776f", opacity: "0.8",
+    }, () => toggle(media, badge));
+    badge.icon.title = "Kepçe ile indir";
+    badge.icon.append(arrow());
+    badge.icon.addEventListener("mouseenter", () => badge.icon.style.setProperty("opacity", "1"));
+    badge.icon.addEventListener("mouseleave", () => !isOpen(badge) && badge.icon.style.setProperty("opacity", "0.8"));
+    badge.menu = el("div", { display: "none", "flex-direction": "column", "align-items": "stretch", gap: "4px" });
+    box.append(badge.icon, badge.menu);
+    layer.root.append(box);
+    badges.set(media, badge);
+  }
+
+  function ensureLayer() {
+    if (!layer) {
+      const host = el("div", { all: "initial", position: "fixed", inset: "0", "z-index": "2147483647", "pointer-events": "none" });
+      host.id = "kepce-katman";
+      layer = { host, root: host.attachShadow({ mode: "closed" }) };
+      // Simgeye basmak oynatıcıyı durdurmasın.
+      for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "dblclick"])
+        host.addEventListener(type, (event) => event.stopPropagation());
+    }
+    // Tam ekranda yalnızca tam ekran öğesinin içi görünür.
+    const full = document.fullscreenElement;
+    const parent = full && full.tagName !== "VIDEO" ? full : document.documentElement;
+    if (layer.host.parentNode !== parent) parent.append(layer.host);
+  }
+
+  function shadowOf(node) {
+    return node.openOrClosedShadowRoot ?? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(node) ?? node.shadowRoot;
+  }
+
+  // Bazı siteler oynatıcıyı özel öğelerin içine (shadow DOM) gizler.
+  function findShadowHosts(root, found = []) {
+    for (const node of root.querySelectorAll("*")) {
+      if (!node.localName.includes("-")) continue;
+      const inner = shadowOf(node);
+      if (inner) found.push(inner), findShadowHosts(inner, found);
+    }
+    return found;
+  }
+
+  function findMedia() {
+    const now = performance.now();
+    if (now - lastDeepScan > 3000) {
+      lastDeepScan = now;
+      shadowHosts = findShadowHosts(document);
+    }
+    return [document, ...shadowHosts].flatMap((root) => [...root.querySelectorAll("video, audio[controls]")]);
+  }
+
+  function update() {
+    const on = settings?.enabled && settings.videoButton && !Rules.isExcluded(location.href, settings.excluded);
+    const visible = new Set();
+    if (on) {
+      for (const media of findMedia()) {
+        const area = media.getBoundingClientRect();
+        if (!Rules.bigEnough(media.tagName, area) || !Rules.onScreen(area, innerWidth, innerHeight)) continue;
+        if (media.checkVisibility && !media.checkVisibility({ visibilityProperty: true })) continue;
+        ensureLayer();
+        visible.add(media);
+        if (!badges.has(media)) addBadge(media);
+        const { box } = badges.get(media);
+        const right = Math.max(0, innerWidth - Math.min(area.right, innerWidth));
+        box.style.setProperty("display", "flex");
+        box.style.setProperty("right", right + 8 + "px");
+        box.style.setProperty("top", Math.max(0, area.top) + 8 + "px");
+      }
+    }
+    for (const [media, badge] of badges) {
+      if (visible.has(media)) continue;
+      if (media.isConnected) badge.box.style.setProperty("display", "none");
+      else badge.box.remove(), badges.delete(media);
+    }
+  }
+
+  let queued = false;
+  const soon = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => ((queued = false), update()));
+  };
+  document.addEventListener("scroll", soon, { capture: true, passive: true });
+  addEventListener("resize", soon, { passive: true });
+  document.addEventListener("fullscreenchange", soon);
+  document.addEventListener("pointerdown", (event) => {
+    if (!event.composedPath().includes(layer?.host)) for (const badge of badges.values()) if (!badge.busy) closeMenu(badge);
+  }, { capture: true, passive: true });
+  setInterval(() => document.visibilityState === "visible" && update(), 700);
+  refresh();
 })();

@@ -1,5 +1,6 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QObject>
 #include <QProcess>
 #include <map>
@@ -9,6 +10,14 @@
 
 // Video sayfalarını yt-dlp ile indirir. Her iş kendi gizli klasöründe çalışır;
 // bitince dosya asıl klasöre, var olanın üstüne yazmadan taşınır.
+struct VideoRequest {
+  QString url;                // video sayfası
+  QString title, quality;     // "best", "1080", "720", "audio"
+  QString media;              // eklentinin yakaladığı yayın listesi (HLS/DASH), yoksa boş
+  QString referer, userAgent;
+  QJsonArray cookies;         // {domain, path, secure, expires, name, value}
+};
+
 class VideoJobs : public QObject {
   Q_OBJECT
  public:
@@ -17,8 +26,7 @@ class VideoJobs : public QObject {
   explicit VideoJobs(const QString& savePath, QObject* parent = nullptr);
   ~VideoJobs() override;  // işleri durdurur, sonraki açılışta sürerler
 
-  // quality: "best", "1080", "720", "audio"
-  void add(qint64 id, const QString& url, const QString& title, const QString& quality, const QString& folder);
+  void add(qint64 id, const VideoRequest& request, const QString& folder);
   bool contains(qint64 id) const { return jobs_.contains(id); }
   qint64 findUnfinished(const QString& url, const QString& quality) const;  // yoksa 0
   void pause(qint64 id);
@@ -31,6 +39,7 @@ class VideoJobs : public QObject {
   void start();  // sıradakileri başlatır
 
   static QString program();  // yt-dlp yolu; kurulu değilse boş
+  static bool isKnownSite(const QString& url);
   static QString errorText(const QString& stderrText);
 
  signals:
@@ -40,7 +49,10 @@ class VideoJobs : public QObject {
  private:
   struct Job {
     kepce::DownloadInfo info;
-    QString quality, folder, file, errors;
+    VideoRequest request;  // çerezler burada tutulmaz, bkz. cookieFile()
+    QString folder, file, errors;
+    QString firstError;
+    size_t source = 0;  // sources() içinde denenen adres
     std::unique_ptr<QProcess> process;
     qint64 finishedBytes = 0, currentBytes = 0;
     QElapsedTimer lastUpdate;
@@ -52,6 +64,9 @@ class VideoJobs : public QObject {
   void fail(Job& job, const QString& reason);
   void setState(Job& job, kepce::State state);
   QString workDir(const Job& job) const;
+  QString cookieFile(const Job& job) const;
+  static QStringList sources(const Job& job);
+  void writeCookies(const Job& job, const QJsonArray& cookies) const;
   void clean(const Job& job) const;
   void save() const;
 

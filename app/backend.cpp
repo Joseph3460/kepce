@@ -275,29 +275,36 @@ void Backend::resume(qint64 id) { videos_->contains(id) ? videos_->resume(id) : 
 void Backend::restart(qint64 id) { videos_->contains(id) ? videos_->restart(id) : engine_->restart(id); }
 
 QString Backend::addVideo(const QString& pageUrl, const QString& title, const QString& quality) {
-  const QString url = cleanUrl(pageUrl);
-  if (url.isEmpty()) return kBadLink;
-  if (!QStringList{"best", "1080", "720", "audio"}.contains(quality)) return "Bilinmeyen kalite seçimi.";
-  if (const qint64 existing = videos_->findUnfinished(url, quality)) {
+  VideoRequest request;
+  request.url = pageUrl;
+  request.title = title;
+  request.quality = quality;
+  return addVideo(std::move(request));
+}
+
+QString Backend::addVideo(VideoRequest r) {
+  r.url = cleanUrl(r.url);
+  r.media = cleanUrl(r.media);
+  r.referer = cleanUrl(r.referer);
+  r.title = r.title.simplified().left(200);
+  r.userAgent = r.userAgent.simplified().left(500);
+  if (r.url.isEmpty()) return kBadLink;
+  if (!QStringList{"best", "1080", "720", "audio"}.contains(r.quality)) return "Bilinmeyen kalite seçimi.";
+  // Aynı sayfada birden çok video olabilir; yakalanan yayın da aynıysa bu aynı videodur.
+  if (const qint64 existing = videos_->findUnfinished(r.media.isEmpty() ? r.url : r.media, r.quality)) {
     videos_->resume(existing);
     return {};
   }
   try {
-    const auto folder = folderFor(quality == "audio" ? "a.mp3" : "a.mp4", "");
-    videos_->add(engine_->reserveId(), url, title.simplified().left(200), quality, qs(folder.string()));
+    const auto folder = folderFor(r.quality == "audio" ? "a.mp3" : "a.mp4", "");
+    videos_->add(engine_->reserveId(), r, qs(folder.string()));
   } catch (const std::exception& e) {
     return "İndirme kaydedilemedi: " + QString::fromUtf8(e.what());
   }
   return {};
 }
 
-bool Backend::isVideoPage(const QString& url) const {
-  const QString host = QUrl(cleanUrl(url)).host().toLower();
-  for (const char* site : {"youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "twitch.tv", "tiktok.com",
-                           "instagram.com", "twitter.com", "x.com", "facebook.com", "soundcloud.com", "izlesene.com"})
-    if (host == site || host.endsWith(QString(".") + site)) return true;
-  return false;
-}
+bool Backend::isVideoPage(const QString& url) const { return VideoJobs::isKnownSite(cleanUrl(url)); }
 
 void Backend::pauseAll() {
   // Durum hemen değişebildiği için önce numaralar toplanır. Önce sıradakiler;

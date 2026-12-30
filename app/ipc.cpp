@@ -53,7 +53,9 @@ void Ipc::handle(QLocalSocket* socket, const QByteArray& line) {
     return write(socket, {{"ok", true}});
   }
   if (type == "video") {
-    const QString error = backend_.addVideo(m["url"].toString(), m["title"].toString(), m["quality"].toString());
+    const QString error = backend_.addVideo(
+        VideoRequest{m["url"].toString(), m["title"].toString(), m["quality"].toString(), m["media"].toString(),
+                     m["referer"].toString(), m["userAgent"].toString(), m["cookies"].toArray()});
     if (error.isEmpty()) emit backend_.browserDownloadStarted(m["title"].toString());
     return write(socket, {{"ok", error.isEmpty()}, {"error", error}});
   }

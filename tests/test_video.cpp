@@ -145,6 +145,63 @@ class TestVideo : public QObject {
     QCOMPARE(b_->addVideo("https://video.test/yavas", "", "best"), QString());
     QCOMPARE(b_->downloads()->rowCount(), 1);
   }
+  void triesCapturedStreamFirstThenPage() {
+    VideoRequest r;
+    r.url = "https://site.test/izle";
+    r.title = "Film: 1/2 %100";
+    r.quality = "best";
+    r.media = "https://cdn.test/master.m3u8";
+    r.referer = "https://site.test/izle";
+    r.userAgent = "Zen";
+    r.cookies = QJsonArray{QJsonObject{{"domain", ".site.test"}, {"path", "/"}, {"secure", true}, {"expires", 5}, {"name", "o"}, {"value", "gizli"}},
+                           QJsonObject{{"domain", "x\ty"}, {"name", "bozuk"}}};
+    QCOMPARE(b_->addVideo(r), QString());
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 1);
+    const QString call = calls().at(0);
+    QVERIFY(call.endsWith("https://cdn.test/master.m3u8"));
+    QVERIFY(call.contains("Referer:https://site.test/izle") && call.contains("Origin:https://site.test"));
+    QVERIFY(call.contains("--cookies"));
+    QCOMPARE(QDir(tmp_->path()).entryList({"cerez-*"}).size(), 0);  // iş bitince çerez silinir
+    QFile saved(tmp_->filePath("videolar.json"));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QVERIFY(!saved.readAll().contains("gizli"));
+  }
+  void cookiesArePrivateWhileRunning() {
+    VideoRequest r;
+    r.url = "https://site.test/yavas";
+    r.quality = "best";
+    r.cookies = QJsonArray{QJsonObject{{"domain", "site.test"}, {"name", "o"}, {"value", "gizli"}}, QJsonObject{{"domain", "x\ty"}, {"name", "bozuk"}}};
+    b_->addVideo(r);
+    const QStringList files = QDir(tmp_->path()).entryList({"cerez-*"});
+    QCOMPARE(files.size(), 1);
+    QFile f(tmp_->filePath(files[0]));
+    QCOMPARE(f.permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), "# Netscape HTTP Cookie File\nsite.test\tFALSE\t/\tFALSE\t0\to\tgizli\n");
+    QTRY_COMPARE(state(), "active");
+    b_->remove(id(), false);
+    QCOMPARE(QDir(tmp_->path()).entryList({"cerez-*"}).size(), 0);
+  }
+  void fallsBackToPage() {
+    VideoRequest r;
+    r.url = "https://site.test/izle";
+    r.quality = "best";
+    r.media = "https://cdn.test/desteksiz";
+    b_->addVideo(r);
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 1);
+    QCOMPARE(calls().size(), 2);
+    QVERIFY(calls()[1].endsWith("https://site.test/izle"));
+  }
+  void protectedStreamIsNotRetried() {
+    VideoRequest r;
+    r.url = "https://site.test/izle";
+    r.quality = "best";
+    r.media = "https://cdn.test/drm";
+    b_->addVideo(r);
+    QTRY_COMPARE(state(), "error");
+    QCOMPARE(calls().size(), 1);
+    QVERIFY(detail().contains("kopya korumalı"));
+  }
   void knowsVideoPages() {
     QVERIFY(b_->isVideoPage("https://www.youtube.com/watch?v=x"));
     QVERIFY(b_->isVideoPage("https://youtu.be/x"));

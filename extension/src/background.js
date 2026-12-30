@@ -36,6 +36,89 @@ api.webRequest.onBeforeRequest.addListener(
   { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame"] }
 );
 
+// --- Oynatıcıların istediği yayın listeleri ---
+
+const session = api.storage.session; // Chrome arka planı uyutur; liste orada kaybolmasın
+let seen = null; // { url, tab, page, time } en yeni başta; page: yayını isteyen sayfa
+
+async function loadSeen() {
+  seen ??= (await session?.get({ seen: [] }))?.seen ?? [];
+  return seen;
+}
+
+api.webRequest.onHeadersReceived.addListener(
+  (request) => {
+    const type = request.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value;
+    if (request.statusCode >= 400 || !Rules.isManifest(request.url, type)) return;
+    loadSeen().then((list) => {
+      seen = [{ url: request.url, tab: request.tabId, page: request.documentUrl || request.originUrl || request.initiator || "",
+               time: Date.now() }, ...list.filter((s) => s.url !== request.url)].slice(0, 40);
+      session?.set({ seen });
+    });
+  },
+  { urls: ["http://*/*", "https://*/*"], types: ["xmlhttprequest", "media", "other"] },
+  ["responseHeaders"]
+);
+
+async function fetchManifest(url) {
+  try {
+    const reply = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(4000) });
+    return reply.ok ? Rules.readManifest((await reply.text()).slice(0, 2e6)) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Tıklanan videonun süresine uyan yayın listesini bulur; yoksa boş metin.
+async function findManifest(tabId, senderUrl, listed, duration) {
+  const list = await loadSeen();
+  // Zen sekmeyi bildirmeyebilir; o zaman yayını isteyen siteye bakılır.
+  const host = Rules.hostOf(senderUrl);
+  const mine = list.filter((s) => (tabId !== undefined && s.tab === tabId) || (host && Rules.hostOf(s.page) === host));
+  const recent = [...new Set([...listed, ...mine.map((s) => s.url)])].slice(0, 10).map((url) => ({ url }));
+  const read = await Promise.all(
+    recent.map(async ({ url }) => {
+      const info = await fetchManifest(url);
+      if (!info) return { url, master: false, duration: 0 };
+      if (info.master && !info.duration && info.variant)
+        info.duration = (await fetchManifest(new URL(info.variant, url).href))?.duration || 0;
+      return { url, ...info };
+    })
+  );
+  return Rules.pickManifest(read, duration);
+}
+
+// Zen, iletinin geldiği sekmeyi bildirmeyebilir; tıklanan sekme her zaman öndekidir.
+async function tabOf(sender) {
+  if (sender.tab) return sender.tab;
+  const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab;
+}
+
+async function sendVideo(message, sender) {
+  const tab = await tabOf(sender);
+  const page = message.page || message.url;
+  const media = await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0);
+  const cookies = [];
+  // YouTube oturumu paylaşılmaz: hesabın kısıtlanmasına yol açabilir ve herkese açık videoda gerekmez.
+  if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(Rules.hostOf(page)))
+    for (const url of new Set([page, media].filter(Boolean)))
+      cookies.push(...(await api.cookies.getAll(tab?.cookieStoreId ? { url, storeId: tab.cookieStoreId } : { url }).catch(() => [])));
+  return send({
+    type: "video", url: page, media, title: message.title || "", quality: message.quality || "best",
+    referer: sender.url || page, userAgent: navigator.userAgent,
+    cookies: cookies.map((c) => ({
+      domain: c.domain, path: c.path, secure: c.secure, expires: Math.floor(c.expirationDate || 0), name: c.name, value: c.value,
+    })),
+  });
+}
+
+async function sendFile(message, sender) {
+  const tab = await tabOf(sender);
+  const reply = await send(await describe(message.url, { referer: sender.url || "" }, tab?.cookieStoreId));
+  return reply.ok || reply.missing ? reply : sendVideo(message, sender); // doğrudan inmediyse yt-dlp dener
+}
+
 // --- İndirme yakalama ---
 
 api.downloads.onCreated.addListener(async (item) => {
@@ -92,10 +175,8 @@ function handle(message, sender) {
   if (message === "ping") return send({ type: "ping" });
   // Bu kanala yalnızca eklentinin kendi sayfaları yazabilir. Zen sender.tab bilgisini vermeyebiliyor.
   if (!/^https?:/i.test(message?.url || "")) return undefined;
-  if (message.type === "video")
-    return send({ type: "video", url: message.url, title: message.title || "", quality: message.quality });
-  if (message.type === "file")
-    return describe(message.url, { referer: sender.url || "" }, sender.tab?.cookieStoreId).then(send);
+  if (message.type === "video") return sendVideo(message, sender);
+  if (message.type === "file") return sendFile(message, sender);
   return undefined;
 }
 

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("../src/rules.js");
-const { mediaChoice, bigEnough, DEFAULTS, shouldCapture, cookieHeader, sizeOf } = globalThis.KepceRules;
+const { permalink, isManifest, readManifest, pickManifest, mediaChoice, bigEnough, DEFAULTS, shouldCapture, cookieHeader, sizeOf } = globalThis.KepceRules;
 
 const item = { url: "https://site.test/a.zip", referrer: "https://site.test/", state: "in_progress", totalBytes: 5e6, fileSize: -1 };
 const capture = (change = {}, settings = {}, posts = new Map()) =>
@@ -30,11 +30,37 @@ test("video kaynağı seçimi", () => {
   const page = "https://video.test/izle";
   assert.deepEqual(mediaChoice({ currentSrc: "https://a.b/f.mp4" }, page), { kind: "file", url: "https://a.b/f.mp4" });
   assert.equal(mediaChoice({ currentSrc: "blob:https://video.test/1" }, page).url, page);
-  assert.equal(mediaChoice({ currentSrc: "https://a.b/liste.m3u8?x=1" }, page).kind, "page");
+  assert.equal(mediaChoice({ currentSrc: "https://a.b/liste.m3u8?x=1" }, page).kind, "video");
   assert.equal(mediaChoice({ currentSrc: "https://a.b/f.mp4", mediaKeys: {} }, page).kind, "protected");
 });
+test("akıştaki gönderinin adresi", () => {
+  const links = ["https://x.com/kisi", "https://baska.test/status/1", "https://x.com/kisi/status/42"];
+  assert.equal(permalink(links, "https://x.com/home"), "https://x.com/kisi/status/42");
+  assert.equal(permalink(["https://x.com/kisi"], "https://x.com/home"), "https://x.com/home");
+});
+test("yayın listesini tanır", () => {
+  assert.ok(isManifest("https://a.b/master.m3u8?t=1"));
+  assert.ok(isManifest("https://a.b/x", "application/vnd.apple.mpegurl"));
+  assert.ok(!isManifest("https://a.b/m3u8.ts", "video/mp2t"));
+});
+test("yayın listesini okur", () => {
+  assert.deepEqual(readManifest("#EXTM3U\n#EXTINF:4.5,\na.ts\n#EXTINF:3,\nb.ts\n"), { master: false, duration: 7.5, variant: "" });
+  const master = readManifest("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n720/liste.m3u8\n");
+  assert.equal(master.variant, "720/liste.m3u8");
+  assert.equal(readManifest('<MPD mediaPresentationDuration="PT1H2M3.5S">').duration, 3723.5);
+  assert.equal(readManifest("<html>"), null);
+});
+test("reklamı değil, izlenen videoyu seçer", () => {
+  const ad = { url: "reklam", master: true, duration: 15 };
+  const film = { url: "film", master: true, duration: 600 };
+  const variant = { url: "film-720", master: false, duration: 600 };
+  assert.equal(pickManifest([ad, variant, film], 601), "film");
+  assert.equal(pickManifest([ad], 601), "");
+  assert.equal(pickManifest([{ url: "canli", master: true, duration: 0 }], 0), "canli");
+  assert.equal(pickManifest([], 10), "");
+});
 test("küçük videoda düğme yok", () => {
-  assert.ok(!bigEnough("VIDEO", { width: 160, height: 90 }));
+  assert.ok(!bigEnough("VIDEO", { width: 120, height: 68 }));
   assert.ok(bigEnough("VIDEO", { width: 640, height: 360 }));
   assert.ok(bigEnough("AUDIO", { width: 300, height: 54 }));
 });

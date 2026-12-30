@@ -121,7 +121,10 @@ class Firefox:
                                                           "actions": steps}])
 
     def screenshot(self, path):
-        path.write_bytes(base64.b64decode(self.m.call("WebDriver:TakeScreenshot", full=False)["value"]))
+        try:
+            path.write_bytes(base64.b64decode(self.m.call("WebDriver:TakeScreenshot", full=False)["value"]))
+        except RuntimeError:
+            pass  # başka siteye ait çerçevenin içindeyken görüntü alınamaz
 
     def close(self):
         self.p.terminate()
@@ -236,38 +239,67 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=si
                 "sine=duration=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", site / "film.mp4"], check=True)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-i", site / "film.mp4", "-c", "copy", "-hls_time", "1", "-hls_list_size", "0",
                 site / "yayin.m3u8"], check=True)
-page = "<!doctype html><title>%s</title><body style='margin:0'><video style='width:640px;height:360px' src='%s'></video>"
+page = "<!doctype html><meta charset='utf-8'><title>%s</title><body style='margin:0'><video style='width:640px;height:360px' src='%s'></video>"
 (site / "dosya.html").write_text(page % ("Dosya", "film.mp4"))
+subprocess.run(["ffmpeg", "-loglevel", "error", "-t", "1", "-i", site / "film.mp4", "-c", "copy", "-f", "hls", site / "reklam.m3u8"], check=True)
+# yt-dlp'nin sayfaya bakarak bulamayacağı oynatıcı: adres parçalı, kaynak blob, araya reklam giriyor
+(site / "gizli.html").write_text("""<!doctype html><meta charset='utf-8'><title>Gizli yayın</title><body style='margin:0'>
+<video style='width:640px;height:360px'></video><script>
+(async () => {
+  await (await fetch(['yay', 'in.m3', 'u8'].join(''))).text();
+  await (await fetch(['rek', 'lam.m3', 'u8'].join(''))).text();
+  const film = await (await fetch(['fi', 'lm.m', 'p4'].join(''))).blob();
+  document.querySelector('video').src = URL.createObjectURL(film);
+})();</script>""")
 (site / "yayin.html").write_text(page % ("Deneme yayını", "yayin.m3u8"))
 web = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1", "-d", site], stdout=subprocess.PIPE,
                        stderr=subprocess.DEVNULL, text=True, env=os.environ | {"PYTHONUNBUFFERED": "1"})
 started.append(web)
 web_base = "http://127.0.0.1:" + web.stdout.readline().split(" port ")[1].split()[0]
+(site / "cerceve.html").write_text("<!doctype html><meta charset='utf-8'><title>Dış sayfa</title><body style='margin:0'><iframe style='border:0;width:700px;height:420px' "
+                                   f"src='{web_base.replace('127.0.0.1', 'localhost')}/gizli.html'></iframe>")
 
 
 def finished(ext):
     return [p for p in kepce_dir.iterdir() if p.suffix == ext and p.stat().st_size > 1000]
 
 
-b.visit(web_base + "/dosya.html")
-b.click(300, 200, move_only=True)
-time.sleep(0.5)
-b.click(595, 27)  # sağ üstteki düğme
-time.sleep(1)
-b.screenshot(ROOT / "build" / f"video2-{Path(browser).name}.png")
-check(wait(lambda: finished(".mp4")), "düz video düğmeyle indi")
-check(finished(".mp4") and finished(".mp4")[0].read_bytes() == (site / "film.mp4").read_bytes(), "video dosyası aynı")
-for p in finished(".mp4"):
-    p.unlink()
-b.visit(web_base + "/yayin.html")
-b.click(300, 200, move_only=True)
-time.sleep(0.5)
-b.click(595, 27)
-time.sleep(0.5)
-b.screenshot(ROOT / "build" / f"video-{Path(browser).name}.png")
-b.click(560, 62)  # menüde ilk seçenek: en iyi kalite
-check(wait(lambda: finished(".mp4"), 40), "akış (HLS) yt-dlp ile indi")
+ICON, FIRST = (617, 23), (580, 62)  # simge ve altındaki menünün ilk satırı
+
+
+def download_from(name, what, shot=False):
+    for p in finished(".mp4"):
+        p.unlink()
+    b.visit(web_base + "/" + name)
+    if name == "cerceve.html" and isinstance(b, Firefox):  # Marionette başka sürecin çerçevesine tıklama iletmez
+        b.m.call("WebDriver:SwitchToFrame", id=0)
+    b.click(*ICON)
+    time.sleep(0.5)
+    b.screenshot(ROOT / "build" / f"video-menu-{Path(browser).name}-{name}.png")
+    if shot:
+        b.screenshot(ROOT / "build" / f"video-{Path(browser).name}.png")
+    b.click(*FIRST)
+    time.sleep(1.5)
+    b.screenshot(ROOT / "build" / f"video-sonra-{Path(browser).name}-{name}.png")
+    ok = wait(lambda: finished(".mp4"), 15)
+    jobs = home / ".local/state/kepce/videolar.json"
+    for j in json.loads(jobs.read_text()) if jobs.exists() else []:
+        print("  kayıt", name, {k: j[k] for k in ("url", "media", "state", "note", "path")}, flush=True)
+    if not ok:
+        b.screenshot(ROOT / "build" / f"video-hata-{Path(browser).name}-{name}.png")
+    check(ok, what)
+    if ok:
+        length = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", finished(".mp4")[0]],
+                                capture_output=True, text=True).stdout
+        check(3.5 < float(length) < 4.6, f"{what}: doğru video ({length.strip()} sn, {finished('.mp4')[0].name})")
+
+
+download_from("dosya.html", "düz video")
+download_from("yayin.html", "akış (HLS)", shot=True)
+download_from("gizli.html", "gizli oynatıcı")
+download_from("cerceve.html", "başka sitenin gömülü oynatıcısı")
 check(not list(kepce_dir.glob(".kepce-video-*")), "geçici klasör temizlendi")
+check(not list(home.glob(".local/state/kepce/cerez-*")), "çerez dosyası silindi")
 
 b.close()
 for proc in Path("/proc").glob("[0-9]*"):  # yalnızca bu denemenin köprüyle açılan Kepçe'si

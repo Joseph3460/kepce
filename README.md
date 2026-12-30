@@ -4,7 +4,7 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 ![Kepçe penceresi](docs/rapor/asamalar/02-arayuz/3-liste.png)
 
-> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki düğme `yt-dlp` ile indirir. Zamanlama henüz yok.
+> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki simge `yt-dlp` ile indirir. Zamanlama henüz yok.
 
 ## Derleme
 
@@ -31,7 +31,7 @@ Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
 
 ## Video indirme
 
-`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. İmleci videonun üstüne getirip **İndir**'e bas veya video sayfasının linkini **Link ekle**'ye yapıştır. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
+`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. Videonun sağ üstündeki simgeye tıkla veya video sayfasının linkini **Link ekle**'ye yapıştır. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
 
 ## Komut satırı
 

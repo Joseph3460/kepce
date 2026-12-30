@@ -20,6 +20,7 @@ using namespace kepce;
 
 namespace {
 constexpr const char* kPreparing = "Video hazırlanıyor…";
+constexpr const char* kNoVideo = "Bu sayfada indirilebilir video bulunamadı.";
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 }  // namespace
 
@@ -41,7 +42,8 @@ VideoJobs::VideoJobs(const QString& savePath, QObject* parent) : QObject(parent)
     job.info.note = o["note"].toString().toStdString();
     job.info.state = static_cast<State>(o["state"].toInt());
     if (job.info.state == State::Downloading) job.info.state = State::Queued;
-    job.quality = o["quality"].toString();
+    job.request = {o["url"].toString(),   o["title"].toString(),   o["quality"].toString(), o["media"].toString(),
+                   o["referer"].toString(), o["userAgent"].toString(), {}};
     job.folder = o["folder"].toString();
   }
 }
@@ -62,7 +64,11 @@ void VideoJobs::save() const {
                        {"downloaded", static_cast<qint64>(job.info.downloaded)},
                        {"note", job.info.state == State::Error ? qs(job.info.note) : QString()},
                        {"state", static_cast<int>(job.info.state)},
-                       {"quality", job.quality},
+                       {"quality", job.request.quality},
+                       {"title", job.request.title},
+                       {"media", job.request.media},
+                       {"referer", job.request.referer},
+                       {"userAgent", job.request.userAgent},
                        {"folder", job.folder}};
   QSaveFile f(savePath_);
   if (!f.open(QIODevice::WriteOnly)) return;
@@ -83,7 +89,7 @@ int VideoJobs::running() const {
 
 qint64 VideoJobs::findUnfinished(const QString& url, const QString& quality) const {
   for (const auto& [id, job] : jobs_)
-    if (job.info.state != State::Finished && qs(job.info.url) == url && job.quality == quality) return id;
+    if (job.info.state != State::Finished && (job.request.media.isEmpty() ? job.request.url : job.request.media) == url && job.request.quality == quality) return id;
   return 0;
 }
 
@@ -97,7 +103,7 @@ QString VideoJobs::errorText(const QString& text) {
   const auto has = [&](const char* part) { return text.contains(part, Qt::CaseInsensitive); };
   if (has("DRM")) return "Bu yayın kopya korumalı, indirilemez.";
   if (has("Unsupported URL") || has("No video could be found") || has("no video formats"))
-    return "Bu sayfada indirilebilir video bulunamadı.";
+    return kNoVideo;
   if (has("Sign in") || has("log in") || has("login") || has("cookies") || has("members-only"))
     return "Bu video için siteye giriş gerekiyor; Kepçe bunu henüz indiremiyor.";
   if (has("Private video") || has("unavailable") || has("removed")) return "Video kaldırılmış veya gizli.";
@@ -115,6 +121,43 @@ QString VideoJobs::workDir(const Job& job) const {
 
 void VideoJobs::clean(const Job& job) const { QDir(workDir(job)).removeRecursively(); }
 
+QString VideoJobs::cookieFile(const Job& job) const {
+  return QFileInfo(savePath_).path() + "/cerez-" + QString::number(job.info.id) + ".txt";
+}
+
+// yt-dlp'nin okuduğu Netscape biçimi. Dosya yalnızca kullanıcıya açıktır, iş bitince silinir.
+void VideoJobs::writeCookies(const Job& job, const QJsonArray& cookies) const {
+  if (cookies.isEmpty()) return;
+  QByteArray text = "# Netscape HTTP Cookie File\n";
+  for (const auto& v : cookies) {
+    const QJsonObject c = v.toObject();
+    const QString domain = c["domain"].toString();
+    const QStringList fields{domain, domain.startsWith('.') ? "TRUE" : "FALSE", c["path"].toString("/"),
+                             c["secure"].toBool() ? "TRUE" : "FALSE", QString::number(c["expires"].toInteger()),
+                             c["name"].toString(), c["value"].toString()};
+    const QString line = fields.join('\t');
+    if (domain.isEmpty() || line.count('\t') != 6 || line.contains('\n') || line.contains('\r')) continue;
+    text += line.toUtf8() + '\n';
+  }
+  QFile f(cookieFile(job));
+  if (f.open(QIODevice::WriteOnly | QIODevice::Truncate, QFile::ReadOwner | QFile::WriteOwner)) f.write(text);
+}
+
+// Denenecek adresler. Tanınan sitede sayfa, ötekilerde tarayıcının gerçekten oynattığı yayın önce gelir.
+QStringList VideoJobs::sources(const Job& job) {
+  const VideoRequest& r = job.request;
+  if (r.media.isEmpty()) return {r.url};
+  return isKnownSite(r.url) ? QStringList{r.url, r.media} : QStringList{r.media, r.url};
+}
+
+bool VideoJobs::isKnownSite(const QString& url) {
+  const QString host = QUrl(url).host().toLower();
+  for (const char* site : {"youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "twitch.tv", "tiktok.com",
+                           "instagram.com", "twitter.com", "x.com", "facebook.com", "soundcloud.com", "izlesene.com"})
+    if (host == site || host.endsWith(QString(".") + site)) return true;
+  return false;
+}
+
 void VideoJobs::setState(Job& job, State state) {
   job.info.state = state;
   if (state != State::Downloading) job.info.bytesPerSec = 0;
@@ -122,16 +165,18 @@ void VideoJobs::setState(Job& job, State state) {
   emit updated(job.info);
 }
 
-void VideoJobs::add(qint64 id, const QString& url, const QString& title, const QString& quality, const QString& folder) {
+void VideoJobs::add(qint64 id, const VideoRequest& request, const QString& folder) {
   Job& job = jobs_[id];
   job.info.id = id;
   job.info.video = true;
   job.info.resumable = true;
-  job.info.url = url.toStdString();
-  job.info.name = (title.isEmpty() ? QUrl(url).host() : title).toStdString();
-  job.info.mimeType = quality == "audio" ? "audio/mpeg" : "video/mp4";
-  job.quality = quality;
+  job.info.url = request.url.toStdString();
+  job.info.name = (request.title.isEmpty() ? QUrl(request.url).host() : request.title).toStdString();
+  job.info.mimeType = request.quality == "audio" ? "audio/mpeg" : "video/mp4";
+  job.request = request;
+  job.request.cookies = {};
   job.folder = folder;
+  writeCookies(job, request.cookies);
   setState(job, State::Queued);
   start();
 }
@@ -164,16 +209,29 @@ void VideoJobs::launch(Job& job) {
                    "--print", "after_move:KEPCE-DOSYA|%(filepath)s"};
   // YouTube bir JavaScript çalıştırıcısı ister; yt-dlp Node'u ancak söylenirse kullanır.
   if (!QStandardPaths::findExecutable("node").isEmpty()) args << "--js-runtimes" << "node";
-  if (job.quality == "audio") {
+  if (job.request.quality == "audio") {
     args << "-f" << "ba/b" << "-x" << "--audio-format" << "mp3" << "--audio-quality" << "0";
   } else {
-    const QString limit = job.quality == "best" ? QString() : "[height<=" + job.quality + "]";
+    const QString limit = job.request.quality == "best" ? QString() : "[height<=" + job.request.quality + "]";
     // Aynı çözünürlükte her oynatıcının açtığı mp4 yeğlenir.
     args << "-f" << "bv*" + limit + "+ba/b" + limit + "/b" << "-S" << "res,fps,ext:mp4:m4a"
          << "--merge-output-format" << "mp4/mkv";
   }
   if (rateLimit_ > 0) args << "--limit-rate" << QString::number(rateLimit_);
-  args << "-o" << workDir(job).replace("%", "%%") + "/%(title).150B.%(ext)s" << "--" << qs(job.info.url);
+  const QString url = sources(job).value(static_cast<qsizetype>(job.source));
+  const VideoRequest& r = job.request;
+  if (QFile::exists(cookieFile(job))) args << "--cookies" << cookieFile(job);
+  if (!r.userAgent.isEmpty() && !isKnownSite(r.url)) args << "--user-agent" << r.userAgent;
+  QString name = "%(title).150B";
+  if (url == r.media) {
+    // Yayın listesinin adı "index" gibi anlamsızdır; sayfanın başlığı kullanılır.
+    name = qs(sanitizeFilename(r.title.left(70).replace('/', ' ').toStdString())).replace("%", "%%");
+    if (!r.referer.isEmpty()) {
+      const QUrl from(r.referer);
+      args << "--add-headers" << "Referer:" + r.referer << "--add-headers" << "Origin:" + from.scheme() + "://" + from.authority();
+    }
+  }
+  args << "-o" << workDir(job).replace("%", "%%") + "/" + name + ".%(ext)s" << "--" << url;
 
   job.process = std::make_unique<QProcess>();
   QProcess* p = job.process.get();
@@ -211,7 +269,8 @@ void VideoJobs::readLine(Job& job, const QString& line) {
   }
   if (line.startsWith("KEPCE-BASLIK|")) {
     if (const qint64 total = static_cast<qint64>(line.section('|', 1, 1).toDouble()); total > 0) i.size = total;
-    if (const QString title = line.section('|', 2); !title.isEmpty()) i.name = title.toStdString();
+    const bool page = sources(job).value(static_cast<qsizetype>(job.source)) == job.request.url;
+    if (const QString title = line.section('|', 2); !title.isEmpty() && page) i.name = title.toStdString();
     emit updated(i);
     return;
   }
@@ -251,7 +310,16 @@ void VideoJobs::onFinished(qint64 id, int exitCode, QProcess::ExitStatus status)
     QString error;
     for (const QString& line : job.errors.split('\n'))
       if (line.startsWith("ERROR")) error += line + '\n';
-    fail(job, errorText(error));
+    if (static_cast<qsizetype>(job.source) + 1 < sources(job).size() && !error.contains("DRM")) {
+      job.firstError = errorText(error);
+      ++job.source;  // bu adres olmadı, sıradakini dene
+      clean(job);
+      job.info.size = -1;
+      job.info.downloaded = 0;
+      return launch(job);
+    }
+    if (job.source > 0 && job.firstError != kNoVideo) error.clear();
+    fail(job, error.isEmpty() && job.source > 0 ? job.firstError : errorText(error));
   } else {
     try {
       const std::filesystem::path from = job.file.toStdString();
@@ -260,6 +328,7 @@ void VideoJobs::onFinished(qint64 id, int exitCode, QProcess::ExitStatus status)
       job.info.size = job.info.downloaded = static_cast<int64_t>(std::filesystem::file_size(job.info.finalPath));
       job.info.note.clear();
       clean(job);
+      QFile::remove(cookieFile(job));
       setState(job, State::Finished);
     } catch (const std::system_error&) {
       fail(job, "Video indi ama klasöre taşınamadı.");
@@ -301,6 +370,7 @@ void VideoJobs::pause(qint64 id) {
 void VideoJobs::resume(qint64 id) {
   Job& job = jobs_.at(id);
   if (job.info.state != State::Paused && job.info.state != State::Error) return;
+  if (job.info.state == State::Error) job.source = 0;
   job.info.note.clear();
   job.info.error = ErrorCode::None;
   setState(job, State::Queued);
@@ -311,6 +381,7 @@ void VideoJobs::restart(qint64 id) {
   Job& job = jobs_.at(id);
   stop(job);
   clean(job);
+  job.source = 0;
   job.info.note.clear();
   job.info.error = ErrorCode::None;
   job.info.finalPath.clear();
@@ -324,6 +395,7 @@ void VideoJobs::remove(qint64 id) {
   Job& job = jobs_.at(id);
   stop(job);
   clean(job);
+  QFile::remove(cookieFile(job));
   jobs_.erase(id);
   save();
   emit runningChanged();

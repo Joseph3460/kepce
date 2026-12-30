@@ -8,7 +8,8 @@
 // Her ileti tek satır JSON'dur; her iletiye tek satır yanıt verilir.
 //   {"type":"show","token":"...","urls":["..."]}
 //   {"type":"download","url":"...","cookie":"...","referer":"...","userAgent":"...","mime":"...","size":123}
-//   {"type":"video","url":"...","title":"...","quality":"best|1080|720|audio"}
+//   {"type":"video","url":"...","title":"...","quality":"best|1080|720|audio",
+//    "media":"yayın listesi","referer":"...","userAgent":"...","cookies":[...]}
 //   {"type":"discard","id":5}   tarayıcı dosyayı kendisi bitirdi, Kepçe'deki kopya gereksiz
 //   {"type":"ping"}
 class Ipc : public QObject {

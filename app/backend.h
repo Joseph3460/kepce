@@ -61,6 +61,7 @@ class Backend : public QObject {
   // Sorun varsa kullanıcıya gösterilecek metni, yoksa boş metin döner.
   Q_INVOKABLE QString add(const QString& url, const QString& name = {}, const QString& folder = {}, bool startNow = true);
   Q_INVOKABLE QString addVideo(const QString& pageUrl, const QString& title, const QString& quality);
+  QString addVideo(VideoRequest request);  // eklentiden, ek bilgilerle
   Q_INVOKABLE bool isVideoPage(const QString& url) const;  // bilinen video sitesi mi?
   Q_INVOKABLE QString refreshUrl(qint64 id, const QString& url);
   Q_INVOKABLE void pause(qint64 id);
