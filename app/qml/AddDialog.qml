@@ -17,6 +17,10 @@ Kirigami.Dialog {
         chosenFolder = "";
         errorMessage.text = "";
         open();
+    }
+
+    // Açılış bitmeden verilen odak, pencerenin son hatırladığı düğmeye geri kayıyor.
+    onOpened: {
         urlField.forceActiveFocus();
         urlField.selectAll();
     }

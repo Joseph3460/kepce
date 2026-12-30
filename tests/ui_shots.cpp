@@ -104,6 +104,17 @@ int main(int argc, char** argv) {
   QTest::qWait(400);
   QTest::keyClick(window, Qt::Key_Return);
   shot("7-hatali-link");
+  bool warned = false;
+  for (QObject* o : window->findChildren<QObject*>())
+    warned |= QString(o->metaObject()->className()).startsWith("InlineMessage") && o->property("visible").toBool() &&
+              o->property("text").toString().contains("http");
+  std::function<void(QQuickItem*)> look = [&](QQuickItem* i) {
+    if (!i->isVisible()) return;
+    warned |= i->property("text").toString().startsWith("Geçerli bir link");
+    for (QQuickItem* c : i->childItems()) look(c);
+  };
+  look(window->contentItem());
+  check(warned, "Bozuk linkte uyarı görünüyor");
   check(backend.downloads()->rowCount() == 7, "Bozuk link eklenmedi");
   QTest::keyClick(window, Qt::Key_Escape);
   window->resize(window->minimumSize());
