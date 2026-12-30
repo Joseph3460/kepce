@@ -168,7 +168,7 @@ public:
 
 `GET /file.bin` sorgu seçenekleri: `size`, `seed`, `range=0|1`, `rate` (bağlantı başına bayt/sn), `drop_after` (bu kadar bayttan sonra kopar), `drop_times`, `max_conn` + `over_status` (fazla bağlantıya bu kod, `429` ise `Retry-After: 1`), `status`, `etag`, `modified`, `nolength=1` (chunked), `bad_range=1` (yanlış `Content-Range`), `empty416=1`, `cd` (Content-Disposition), `redirect` (tam adres). `POST /set?key=..` sonraki yanıtların `seed`/`size`/`etag` değerini değiştirir. `/log` istek başlıklarını JSON verir.
 
-Gövde baytı: `(i*31 + (i>>8)*17 + seed) & 0xff`; C++ ve Python'da aynı.
+Gövde baytı: `(i*31 + (i>>8)*17 + (i>>16)*13 + seed) & 0xff`; C++ ve Python'da aynı.
 
 - [ ] Testi yaz: `bytes=5-9` isteği `206`, `Content-Range: bytes 5-9/100` ve doğru 5 baytı verir; `If-Range` tutmazsa `200` ve tam gövde gelir. Sunucuyu yaz, geçir.
 - [ ] Commit: `test: yerel hata üreten HTTP sunucusu`
