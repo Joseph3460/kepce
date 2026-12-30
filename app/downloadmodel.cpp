@@ -14,6 +14,7 @@ QString qs(const std::string& s) { return QString::fromStdString(s); }
 QString stateKey(State s) {
   switch (s) {
     case State::Downloading: return "active";
+    case State::Scheduled: return "scheduled";
     case State::Paused: return "paused";
     case State::Finished: return "done";
     case State::Error: return "error";
@@ -79,7 +80,7 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
     case ProgressRole:
       if (i.state == State::Finished) return 1.0;
       return i.size > 0 ? static_cast<double>(i.downloaded) / static_cast<double>(i.size) : -1.0;
-    case DetailRole: return detail(i);
+    case DetailRole: return i.state == State::Scheduled && scheduleText_ ? scheduleText_(i.id) : detail(i);
     case FixRole: return fixFor(i);
     case IconRole: return iconFor(categoryOf(i));
     case CategoryRole: return static_cast<int>(categoryOf(i));
@@ -120,6 +121,11 @@ State DownloadModel::apply(const DownloadInfo& info) {
   rows_.insert(at, info);
   endInsertRows();
   return State::Queued;
+}
+
+void DownloadModel::refreshScheduled() {
+  for (int row = 0; row < rowCount(); ++row)
+    if (rows_[static_cast<size_t>(row)].state == State::Scheduled) emit dataChanged(index(row), index(row), {DetailRole});
 }
 
 void DownloadModel::remove(qint64 id) {

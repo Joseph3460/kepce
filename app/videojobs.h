@@ -26,10 +26,10 @@ class VideoJobs : public QObject {
   explicit VideoJobs(const QString& savePath, QObject* parent = nullptr);
   ~VideoJobs() override;  // işleri durdurur, sonraki açılışta sürerler
 
-  void add(qint64 id, const VideoRequest& request, const QString& folder);
+  void add(qint64 id, const VideoRequest& request, const QString& folder, bool hold = false);
   bool contains(qint64 id) const { return jobs_.contains(id); }
   qint64 findUnfinished(const QString& url, const QString& quality) const;  // yoksa 0
-  void pause(qint64 id);
+  void pause(qint64 id, kepce::State target = kepce::State::Paused);  // veya Scheduled
   void resume(qint64 id);
   void restart(qint64 id);
   void remove(qint64 id);  // yarım dosyaları siler, bitmiş dosyaya dokunmaz

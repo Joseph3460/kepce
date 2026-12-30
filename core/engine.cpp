@@ -801,15 +801,20 @@ struct Engine::Impl {
     t.file.reset();
   }
 
-  void pause(Task& t) {
-    if (t.waiting) {
+  // target: Paused veya Scheduled
+  void pause(Task& t, State target) {
+    const State now = t.record.state;
+    // Önceki çalışmadan yarım kalıp henüz sürdürülmemiş olan da (Downloading/Queued) boştadır.
+    const bool idle = !t.active && !t.finishing && now != State::Finished;
+    if (t.waiting || (idle && now != target && !(now == State::Error && target == State::Paused))) {
       t.waiting = false;
-      t.record.state = State::Paused;
+      t.record.state = target;
+      t.record.error = ErrorCode::None;
       save(t);
       return publish(t);
     }
     if (!t.active || t.finishing) return;
-    t.record.state = State::Paused;
+    t.record.state = target;
     halt(t);
     publish(t);
   }
@@ -862,7 +867,7 @@ struct Engine::Impl {
 Engine::Engine(EngineOptions options) : impl_(std::make_unique<Impl>(std::move(options))) {}
 Engine::~Engine() = default;
 
-int64_t Engine::add(DownloadRequest request, bool skipQueue) {
+int64_t Engine::add(DownloadRequest request, bool skipQueue, State initial) {
   stripControls(request.url);
   stripControls(request.cookie);
   stripControls(request.referer);
@@ -872,6 +877,7 @@ int64_t Engine::add(DownloadRequest request, bool skipQueue) {
   (*task)->skipQueue = skipQueue;
   DownloadRecord& r = (*task)->record;
   r.request = std::move(request);
+  r.state = initial;
   r.id = impl_->store.insert(r);
   const int64_t id = r.id;
   {
@@ -880,7 +886,8 @@ int64_t Engine::add(DownloadRequest request, bool skipQueue) {
   }
   impl_->post([impl = impl_.get(), task, id] {
     Task& t = *(impl->tasks[id] = std::move(*task));
-    impl->enqueue(t);
+    if (t.record.state == State::Queued) impl->enqueue(t);
+    else impl->publish(t);
   });
   return id;
 }
@@ -888,7 +895,14 @@ int64_t Engine::add(DownloadRequest request, bool skipQueue) {
 int64_t Engine::reserveId() { return impl_->store.reserveId(); }
 
 void Engine::pause(int64_t id) {
-  impl_->postTo(id, [impl = impl_.get()](Task& t) { impl->pause(t); });
+  impl_->postTo(id, [impl = impl_.get()](Task& t) { impl->pause(t, State::Paused); });
+}
+
+void Engine::hold(int64_t id, bool onlyIfRunning) {
+  impl_->postTo(id, [impl = impl_.get(), onlyIfRunning](Task& t) {
+    if (onlyIfRunning && t.record.state != State::Downloading && t.record.state != State::Queued) return;
+    impl->pause(t, State::Scheduled);
+  });
 }
 
 void Engine::resume(int64_t id) {

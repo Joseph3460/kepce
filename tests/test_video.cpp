@@ -38,9 +38,9 @@ class TestVideo : public QObject {
   void downloadsVideo() {
     QSignalSpy done(b_.get(), &Backend::downloadFinished);
     QCOMPARE(b_->addVideo("https://video.test/izle?v=1", "Sayfa başlığı", "720"), QString());
-    QCOMPARE(row(0, DownloadModel::NameRole).toString(), "Sayfa başlığı");
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), QString("Sayfa başlığı"));
     QTRY_COMPARE(done.size(), 1);
-    QCOMPARE(row(0, DownloadModel::NameRole).toString(), "Örnek ⧸ video.mp4");
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), QString("Örnek ⧸ video.mp4"));
     QVERIFY(QFile::exists(tmp_->filePath("in/Video/Örnek ⧸ video.mp4")));
     QCOMPARE(leftovers(), QStringList());
     QVERIFY(calls()[0].contains("height<=720"));

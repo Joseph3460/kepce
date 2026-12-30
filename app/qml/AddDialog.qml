@@ -17,6 +17,8 @@ Kirigami.Dialog {
         nameField.text = "";
         chosenFolder = "";
         errorMessage.text = "";
+        whenBox.currentIndex = 0;
+        timePicker.set("23:00");
         open();
     }
 
@@ -26,9 +28,10 @@ Kirigami.Dialog {
         urlField.selectAll();
     }
 
-    function submit(startNow) {
-        errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue)
-                                    : Backend.add(urlField.text, nameField.text, chosenFolder, startNow);
+    function submit() {
+        const when = whenBox.currentValue === "at" ? timePicker.time : whenBox.currentValue;
+        errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue, when)
+                                    : Backend.add(urlField.text, nameField.text, chosenFolder, when);
         if (!errorMessage.text) close();
     }
 
@@ -38,18 +41,10 @@ Kirigami.Dialog {
     standardButtons: Kirigami.Dialog.NoButton
     customFooterActions: [
         Kirigami.Action {
-            text: "Sonra indir"
-            visible: !dialog.isVideo
-            icon.name: "clock"
+            text: whenBox.currentValue === "now" ? "İndir" : whenBox.currentValue === "later" ? "Listeye ekle" : "Zamanla"
+            icon.name: whenBox.currentValue === "now" ? "download" : whenBox.currentValue === "later" ? "list-add" : "clock"
             enabled: urlField.text.trim() !== ""
-            tooltip: "Listeye duraklatılmış olarak ekler"
-            onTriggered: dialog.submit(false)
-        },
-        Kirigami.Action {
-            text: "İndir"
-            icon.name: "download"
-            enabled: urlField.text.trim() !== ""
-            onTriggered: dialog.submit(true)
+            onTriggered: dialog.submit()
         }
     ]
 
@@ -71,7 +66,7 @@ Kirigami.Dialog {
                 placeholderText: "https://…"
                 inputMethodHints: Qt.ImhUrlCharactersOnly
                 onTextEdited: errorMessage.text = ""
-                onAccepted: dialog.submit(true)
+                onAccepted: dialog.submit()
             }
             QQC2.ComboBox {
                 id: qualityBox
@@ -92,7 +87,7 @@ Kirigami.Dialog {
                 Kirigami.FormData.label: "Dosya adı:"
                 Layout.fillWidth: true
                 placeholderText: Backend.suggestedName(urlField.text) || "Kendiliğinden seçilir"
-                onAccepted: dialog.submit(true)
+                onAccepted: dialog.submit()
             }
             RowLayout {
                 Kirigami.FormData.label: "Klasör:"
@@ -107,6 +102,26 @@ Kirigami.Dialog {
                     text: "Değiştir"
                     icon.name: "folder-open"
                     onClicked: folderDialog.open()
+                }
+            }
+            QQC2.ComboBox {
+                id: whenBox
+                Kirigami.FormData.label: "Ne zaman:"
+                Layout.fillWidth: true
+                textRole: "text"
+                valueRole: "value"
+                model: [{ value: "now", text: "Hemen" }, { value: "at", text: "Seçtiğim saatte" }]
+                    .concat(Backend.windowEnabled ? [{ value: "window", text: "İndirme saatlerinde (" + Backend.windowText + ")" }] : [])
+                    .concat([{ value: "later", text: "Ben başlatınca" }])
+            }
+            RowLayout {
+                Kirigami.FormData.label: "Saat:"
+                visible: whenBox.currentValue === "at"
+                spacing: Kirigami.Units.largeSpacing
+                TimePicker { id: timePicker }
+                QQC2.Label {
+                    opacity: 0.75
+                    text: Backend.nextTimeText(timePicker.time)
                 }
             }
         }

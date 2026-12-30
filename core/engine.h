@@ -43,9 +43,13 @@ class Engine {
   ~Engine();                               // bağlantıları keser, son durumu kaydeder
 
   // skipQueue: aynı anda inen dosya sınırını beklemeden başlar (tarayıcı yanıt beklerken).
-  int64_t add(DownloadRequest request, bool skipQueue = false);
+  // initial: Queued; Paused veya Scheduled verilirse sunucuya hiç bağlanmadan bekler.
+  int64_t add(DownloadRequest request, bool skipQueue = false, State initial = State::Queued);
   int64_t reserveId();  // listede motor dışı bir kayıt için sıradaki numara
   void pause(int64_t id);
+  // Zamanını beklemek üzere durdurur (Scheduled); bitmişse etkisiz.
+  // onlyIfRunning: bu arada kullanıcı duraklattıysa dokunmaz.
+  void hold(int64_t id, bool onlyIfRunning = false);
   void resume(int64_t id);
   void resumeInterrupted();  // önceki açılıştan yarım kalanlar
   void restart(int64_t id);  // baştan indirir

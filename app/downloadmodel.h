@@ -1,6 +1,7 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QSortFilterProxyModel>
+#include <functional>
 
 #include "category.h"
 #include "engine.h"
@@ -12,7 +13,7 @@ class DownloadModel : public QAbstractListModel {
   enum Role {
     IdRole = Qt::UserRole + 1,
     NameRole,
-    StateRole,     // "active", "queued", "paused", "done", "error"
+    StateRole,     // "active", "queued", "scheduled", "paused", "done", "error"
     ProgressRole,  // 0–1; bilinmiyorsa -1
     DetailRole,    // "30 MB/sn · 1 dk 12 sn kaldı · 120 MB / 400 MB"
     FixRole,       // hatada önerilen çözüm: "retry", "refresh", "restart"
@@ -33,10 +34,14 @@ class DownloadModel : public QAbstractListModel {
   void remove(qint64 id);
   const kepce::DownloadInfo* find(qint64 id) const;
   const std::vector<kepce::DownloadInfo>& all() const { return rows_; }
+  // "scheduled" satırların metni; saatler arka uçta tutulur.
+  void setScheduleText(std::function<QString(qint64)> text) { scheduleText_ = std::move(text); }
+  void refreshScheduled();
   static kepce::Category categoryOf(const kepce::DownloadInfo& info);
 
  private:
   int rowOf(qint64 id) const;
+  std::function<QString(qint64)> scheduleText_;
   std::vector<kepce::DownloadInfo> rows_;  // id'ye göre azalan
 };
 

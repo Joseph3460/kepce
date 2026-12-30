@@ -4,7 +4,7 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 ![Kepçe penceresi](docs/rapor/asamalar/02-arayuz/3-liste.png)
 
-> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki simge `yt-dlp` ile indirir. Zamanlama henüz yok.
+> **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki simge `yt-dlp` ile indirir. İndirmeler belirli bir saate veya günlük bir saat aralığına bırakılabilir.
 
 ## Derleme
 

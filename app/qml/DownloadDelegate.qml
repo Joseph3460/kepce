@@ -20,6 +20,7 @@ QQC2.ItemDelegate {
 
     signal removeRequested(var id, string name, string status)
     signal refreshRequested(var id, string name)
+    signal scheduleRequested(var id, string name)
     signal message(string text)
 
     readonly property bool running: status === "active" || status === "queued"
@@ -87,9 +88,10 @@ QQC2.ItemDelegate {
             RowLayout {
                 spacing: Kirigami.Units.smallSpacing
                 Kirigami.Icon {
-                    visible: item.status === "error" || item.status === "done"
-                    source: item.status === "error" ? "dialog-warning-symbolic" : "checkmark"
-                    color: item.status === "error" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor
+                    visible: item.status === "error" || item.status === "done" || item.status === "scheduled"
+                    source: item.status === "error" ? "dialog-warning-symbolic" : item.status === "scheduled" ? "clock" : "checkmark"
+                    color: item.status === "error" ? Kirigami.Theme.negativeTextColor
+                         : item.status === "scheduled" ? Kirigami.Theme.textColor : Kirigami.Theme.positiveTextColor
                     isMask: true
                     implicitWidth: Kirigami.Units.iconSizes.small
                     implicitHeight: Kirigami.Units.iconSizes.small
@@ -134,8 +136,8 @@ QQC2.ItemDelegate {
             onClicked: Backend.pause(item.downloadId)
         }
         IconButton {
-            visible: item.status === "paused"
-            text: "Sürdür"
+            visible: item.status === "paused" || item.status === "scheduled"
+            text: item.status === "scheduled" ? "Şimdi başlat" : "Sürdür"
             icon.name: "media-playback-start"
             onClicked: Backend.resume(item.downloadId)
         }
@@ -163,6 +165,18 @@ QQC2.ItemDelegate {
             icon.name: "edit-link"
             enabled: item.status !== "done" && !item.isVideo
             onTriggered: item.refreshRequested(item.downloadId, item.name)
+        }
+        QQC2.MenuItem {
+            text: item.status === "scheduled" ? "Saatini değiştir…" : "Saatini seç…"
+            icon.name: "clock"
+            enabled: item.status !== "done"
+            onTriggered: item.scheduleRequested(item.downloadId, item.name)
+        }
+        QQC2.MenuItem {
+            text: "Zamanlamayı kaldır"
+            icon.name: "media-playback-pause"
+            enabled: item.status === "scheduled"
+            onTriggered: Backend.pause(item.downloadId)
         }
         QQC2.MenuItem {
             text: "Baştan indir"

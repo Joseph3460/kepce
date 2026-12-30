@@ -165,7 +165,7 @@ void VideoJobs::setState(Job& job, State state) {
   emit updated(job.info);
 }
 
-void VideoJobs::add(qint64 id, const VideoRequest& request, const QString& folder) {
+void VideoJobs::add(qint64 id, const VideoRequest& request, const QString& folder, bool hold) {
   Job& job = jobs_[id];
   job.info.id = id;
   job.info.video = true;
@@ -177,7 +177,7 @@ void VideoJobs::add(qint64 id, const VideoRequest& request, const QString& folde
   job.request.cookies = {};
   job.folder = folder;
   writeCookies(job, request.cookies);
-  setState(job, State::Queued);
+  setState(job, hold ? State::Scheduled : State::Queued);
   start();
 }
 
@@ -357,19 +357,20 @@ void VideoJobs::stop(Job& job) {
   job.info.activeConnections = 0;
 }
 
-void VideoJobs::pause(qint64 id) {
+void VideoJobs::pause(qint64 id, State target) {
   Job& job = jobs_.at(id);
-  if (job.info.state != State::Downloading && job.info.state != State::Queued) return;
+  if (job.info.state == State::Finished || job.info.state == target) return;
+  if (job.info.state == State::Error && target == State::Paused) return;
   stop(job);
   job.info.note.clear();
-  setState(job, State::Paused);
+  setState(job, target);
   emit runningChanged();
   start();
 }
 
 void VideoJobs::resume(qint64 id) {
   Job& job = jobs_.at(id);
-  if (job.info.state != State::Paused && job.info.state != State::Error) return;
+  if (job.info.state != State::Paused && job.info.state != State::Error && job.info.state != State::Scheduled) return;
   if (job.info.state == State::Error) job.source = 0;
   job.info.note.clear();
   job.info.error = ErrorCode::None;

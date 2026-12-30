@@ -13,6 +13,8 @@ Kirigami.ApplicationWindow {
     minimumWidth: Kirigami.Units.gridUnit * 34
     minimumHeight: Kirigami.Units.gridUnit * 20
 
+    readonly property bool narrow: width < Kirigami.Units.gridUnit * 44
+
     function openAddDialog(url) {
         addDialog.openWith(url || Backend.clipboardUrl());
     }
@@ -80,6 +82,15 @@ Kirigami.ApplicationWindow {
                 currentIndex: Math.max(0, steps.indexOf(Number(Backend.rateLimit)))
                 onActivated: index => Backend.rateLimit = steps[index]
             }
+            QQC2.ToolButton {
+                text: Backend.windowText || "Saatler"
+                icon.name: "clock"
+                Accessible.name: "İndirme saatleri: " + (Backend.windowText || "kapalı")
+                QQC2.ToolTip.text: "İndirme saatleri: " + (Backend.windowText || "kapalı")
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                onClicked: hoursDialog.open()
+            }
             Item { Layout.fillWidth: true }
             QQC2.ToolButton {
                 text: "Tümünü duraklat"
@@ -95,9 +106,10 @@ Kirigami.ApplicationWindow {
             }
             QQC2.ToolButton {
                 text: "Bitenleri temizle"
+                display: root.narrow ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
                 icon.name: "edit-clear-history"
                 enabled: Backend.counts.done > 0
-                QQC2.ToolTip.text: "Yalnızca listeden kaldırır, dosyalara dokunmaz"
+                QQC2.ToolTip.text: "Bitenleri temizle: yalnızca listeden kaldırır, dosyalara dokunmaz"
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: Backend.clearFinished()
@@ -139,6 +151,7 @@ Kirigami.ApplicationWindow {
                         width: ListView.view.width
                         onRemoveRequested: (id, name, status) => removeDialog.ask(id, name, status)
                         onRefreshRequested: (id, name) => refreshDialog.ask(id, name)
+                        onScheduleRequested: (id, name) => scheduleDialog.ask(id, name)
                         onMessage: text => root.tell(text)
                     }
 
@@ -184,6 +197,8 @@ Kirigami.ApplicationWindow {
     SettingsDialog { id: settingsDialog }
     RefreshDialog { id: refreshDialog }
     RemoveDialog { id: removeDialog }
+    ScheduleDialog { id: scheduleDialog }
+    HoursDialog { id: hoursDialog }
 
     // Ctrl+V, bir yazı kutusunda değilken doğrudan link ekler.
     Shortcut {

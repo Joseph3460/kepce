@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
   dialog("openAddDialog", "https://ornek.com/dosyalar/ders%20kayd%C4%B1.mp4");
   shot("2-link-ekle");
   QTest::keyClick(window, Qt::Key_Escape);
-  backend.add(url("size=734003200&rate=400000&n=4"), "bekleyen.iso", {}, false);
+  backend.add(url("size=734003200&rate=400000&n=4"), "bekleyen.iso", {}, "later");
   backend.add(url("status=404"), "eski-link.zip");
   backend.add(url("size=18874368"), "kitap.pdf");
   backend.add(url("size=5242880&n=2"), "şarkı.flac");
@@ -100,6 +100,42 @@ int main(int argc, char** argv) {
   QTest::qWait(500);
   click("İptal et ve sil");
   check(QTest::qWaitFor([&] { return backend.downloads()->rowCount() == 7; }, 3000), "İptal et düğmesi");
+  // Zamanlama: açılır listeden "Seçtiğim saatte", sonra Zamanla.
+  const auto find = [&](const char* type, const char* property, const QVariant& value) {
+    QQuickItem* hit = nullptr;
+    std::function<void(QQuickItem*)> walk = [&](QQuickItem* i) {
+      if (!i->isVisible()) return;
+      if (!hit && i->inherits(type) && i->property(property) == value) hit = i;
+      for (QQuickItem* c : i->childItems()) walk(c);
+    };
+    walk(window->contentItem());
+    return hit;
+  };
+  dialog("openAddDialog", url("size=1000&n=77"));
+  QTest::qWait(400);
+  if (QQuickItem* when = find("QQuickComboBox", "currentText", "Hemen")) {
+    when->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Down);
+  } else {
+    check(false, "Ne zaman kutusu");
+  }
+  shot("9-zamanla");
+  click("Zamanla");
+  check(QTest::qWaitFor([&] { return status() == "scheduled"; }, 3000), "Seçilen saate zamanlandı");
+  QTest::qWait(500);
+  click("Saatler");
+  QTest::qWait(500);
+  shot("10-saatler");
+  click("Yalnızca bu saatler arasında indir");
+  click("Kaydet");
+  check(QTest::qWaitFor([&] { return backend.windowText() == QString("02:00–07:00"); }, 3000), "İndirme saatleri açıldı");
+  shot("11-zamanli-liste");
+  backend.setWindow(false, "02:00", "07:00");
+  QTest::qWait(300);
+  click("Şimdi başlat");
+  check(QTest::qWaitFor([&] { return status() != "scheduled"; }, 3000), "Şimdi başlat düğmesi");
+  backend.remove(backend.downloads()->index(0, 0).data(DownloadModel::IdRole).toLongLong(), false);
+  QTest::qWait(300);
   dialog("openAddDialog", "https://www.youtube.com/watch?v=jNQXAC9IVRw");
   shot("8-video-ekle");
   QTest::keyClick(window, Qt::Key_Escape);

@@ -58,7 +58,7 @@ class TestBackend : public QObject {
     QTRY_COMPARE(b_->downloads()->rowCount(), 1);
   }
   void addForLater() {
-    b_->add(url("size=10"), {}, {}, false);
+    b_->add(url("size=10"), {}, {}, "later");
     QTRY_COMPARE(stateAt(0), "paused");
     b_->resume(idAt(0));
     QTRY_COMPARE(stateAt(0), "done");

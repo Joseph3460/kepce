@@ -7,7 +7,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -29,12 +31,17 @@ QString cleanUrl(const QString& text) {
   return url.isValid() && !url.host().isEmpty() && (scheme == "http" || scheme == "https") ? t : QString();
 }
 
+constexpr const char* kTime = "HH:mm";
+constexpr const char* kBadTime = "Geçerli bir saat seç.";
 constexpr const char* kBadLink = "Geçerli bir link yapıştır (http:// veya https:// ile başlamalı).";
 
 }  // namespace
 
-Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* parent)
-    : QObject(parent), settings_(settingsPath, QSettings::IniFormat) {
+Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* parent, Clock clock)
+    : QObject(parent), settings_(settingsPath, QSettings::IniFormat),
+      clock_(clock ? std::move(clock) : [] { return QDateTime::currentDateTime(); }),
+      timesPath_(QFileInfo(dbPath).path() + "/zamanlar.json") {
+  model_.setScheduleText([this](qint64 id) { return scheduleText(id); });
   filter_.setSourceModel(&model_);
   loadFolderSettings();
   summaryTimer_.setSingleShot(true);
@@ -50,13 +57,22 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   engine_ = std::make_unique<Engine>(std::move(options));
   for (const DownloadInfo& info : engine_->list()) model_.apply(info);
   engine_->setMaxActive(maxActive());
-  engine_->resumeInterrupted();
   videos_ = std::make_unique<VideoJobs>(QFileInfo(dbPath).path() + "/videolar.json");
   for (const DownloadInfo& info : videos_->list()) model_.apply(info);
   connect(videos_.get(), &VideoJobs::updated, this, &Backend::apply);
   connect(videos_.get(), &VideoJobs::runningChanged, this, &Backend::shareRateLimit);
   shareRateLimit();
+  QFile times(timesPath_);
+  if (times.open(QIODevice::ReadOnly)) {
+    const QJsonObject saved = QJsonDocument::fromJson(times.readAll()).object();
+    for (auto it = saved.begin(); it != saved.end(); ++it)
+      if (model_.find(it.key().toLongLong())) times_[it.key().toLongLong()] = QDateTime::fromString(it.value().toString(), Qt::ISODate);
+  }
+  checkSchedule();  // hiçbir şey başlamadan: saat dışındaysak kimse bağlanmasın
+  engine_->resumeInterrupted();
   videos_->start();
+  connect(&scheduleTimer_, &QTimer::timeout, this, &Backend::checkSchedule);
+  scheduleTimer_.start(15000);  // kısa aralık: uykudan uyanınca kaçan zaman hemen yakalansın
 }
 
 Backend::~Backend() {
@@ -167,11 +183,14 @@ void Backend::shareRateLimit() {
 
 // --- İşlemler ---
 
-QString Backend::add(const QString& text, const QString& name, const QString& folder, bool startNow) {
+QString Backend::add(const QString& text, const QString& name, const QString& folder, const QString& when) {
   const QString url = cleanUrl(text);
   if (url.isEmpty()) return kBadLink;
   for (const DownloadInfo& i : model_.all())
     if (i.state != State::Finished && qs(i.url) == url) return "Bu link zaten listede.";
+
+  const QDateTime startAt = nextTime(when);
+  if (!startAt.isValid() && !QStringList{"now", "later", "window"}.contains(when)) return kBadTime;
 
   DownloadRequest request;
   request.url = url.toStdString();
@@ -179,12 +198,16 @@ QString Backend::add(const QString& text, const QString& name, const QString& fo
   request.dir = (folder.startsWith("file:") ? QUrl(folder).toLocalFile() : folder).toStdString();
   request.connections = connections();
   try {
-    const qint64 id = engine_->add(std::move(request));
-    if (!startNow) engine_->pause(id);
+    const State state = when == "later"                                             ? State::Paused
+                        : startAt.isValid() || (when == "window" && !mayRunNow()) ? State::Scheduled
+                                                                                    : State::Queued;
+    const qint64 id = engine_->add(std::move(request), false, state);
+    if (when == "now") freed_.insert(id);
+    setStartTime(id, startAt);
     // Satır hemen görünsün; motorun sonraki bildirimleri bunu günceller.
     for (DownloadInfo& i : engine_->list()) {
       if (i.id != id) continue;
-      i.state = startNow ? State::Queued : State::Paused;
+      i.state = state;
       apply(i);
     }
   } catch (const std::exception& e) {
@@ -200,7 +223,7 @@ void Backend::addFromBrowser(const BrowserDownload& download, BrowserReply reply
     if (p.download.url == url) return reply(0, "Bu link şu an ekleniyor.");
   for (const DownloadInfo& i : model_.all())
     if (i.state != State::Finished && qs(i.url) == url) {
-      engine_->resume(i.id);
+      resume(i.id);
       return reply(i.id, {});
     }
 
@@ -240,6 +263,11 @@ void Backend::applyPending(const DownloadInfo& info) {
   emit browserDownloadStarted(qs(info.name));
   reply(info.id, {});
   if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
+  // Devam edilemeyen dosyanın bağlantısı kesilirse inen kısım boşa gider; o sürer.
+  if (info.state == State::Downloading && !mayRunNow()) {
+    if (info.resumable) return hold(info.id);
+    freed_.insert(info.id);
+  }
   // Sınır aşıldıysa sıraya döner; devam edilemeyen dosya baştan başlayacağı için bırakılır.
   const auto active = std::ranges::count_if(
       model_.all(), [](const DownloadInfo& i) { return !i.video && i.state == State::Downloading; });
@@ -266,23 +294,150 @@ void Backend::reject(qint64 id, const QString& reason) {
 QString Backend::refreshUrl(qint64 id, const QString& text) {
   const QString url = cleanUrl(text);
   if (url.isEmpty()) return kBadLink;
+  setStartTime(id, {});
+  freed_.insert(id);
   engine_->refreshUrl(id, url.toStdString());
   return {};
 }
 
-void Backend::pause(qint64 id) { videos_->contains(id) ? videos_->pause(id) : engine_->pause(id); }
-void Backend::resume(qint64 id) { videos_->contains(id) ? videos_->resume(id) : engine_->resume(id); }
-void Backend::restart(qint64 id) { videos_->contains(id) ? videos_->restart(id) : engine_->restart(id); }
+void Backend::pause(qint64 id) {
+  setStartTime(id, {});
+  freed_.erase(id);
+  videos_->contains(id) ? videos_->pause(id) : engine_->pause(id);
+}
 
-QString Backend::addVideo(const QString& pageUrl, const QString& title, const QString& quality) {
+void Backend::resume(qint64 id) {
+  setStartTime(id, {});
+  freed_.insert(id);
+  start(id);
+}
+
+void Backend::restart(qint64 id) {
+  setStartTime(id, {});
+  freed_.insert(id);
+  videos_->contains(id) ? videos_->restart(id) : engine_->restart(id);
+}
+
+// --- Zamanlama ---
+
+void Backend::start(qint64 id) { videos_->contains(id) ? videos_->resume(id) : engine_->resume(id); }
+
+void Backend::hold(qint64 id) { videos_->contains(id) ? videos_->pause(id, State::Scheduled) : engine_->hold(id); }
+
+bool Backend::insideWindow(QTime now, QTime start, QTime end) {
+  if (start == end) return true;
+  return start < end ? now >= start && now < end : now >= start || now < end;
+}
+
+bool Backend::windowEnabled() const { return settings_.value("saatler/acik", false).toBool(); }
+QString Backend::windowStart() const { return settings_.value("saatler/baslangic", "02:00").toString(); }
+QString Backend::windowEnd() const { return settings_.value("saatler/bitis", "07:00").toString(); }
+QString Backend::windowText() const { return windowEnabled() ? windowStart() + "–" + windowEnd() : QString(); }
+
+bool Backend::mayRunNow() const {
+  return !windowEnabled() || insideWindow(clock_().time(), QTime::fromString(windowStart(), kTime), QTime::fromString(windowEnd(), kTime));
+}
+
+void Backend::setWindow(bool enabled, const QString& start, const QString& end) {
+  if (!QTime::fromString(start, kTime).isValid() || !QTime::fromString(end, kTime).isValid()) return;
+  settings_.setValue("saatler/acik", enabled);
+  settings_.setValue("saatler/baslangic", start);
+  settings_.setValue("saatler/bitis", end);
+  freed_.clear();
+  emit settingsChanged();
+  checkSchedule();
+}
+
+void Backend::checkSchedule() {
+  const QDateTime now = clock_();
+  std::vector<qint64> due;
+  for (const auto& [id, time] : times_)
+    if (time <= now) due.push_back(id);
+  for (const qint64 id : due) {
+    setStartTime(id, {});
+    freed_.insert(id);  // kendi saati, genel indirme saatlerinden önce gelir
+    start(id);
+  }
+
+  const bool open = mayRunNow();
+  if (open) freed_.clear();
+  std::vector<qint64> toStart, toHold;
+  for (const DownloadInfo& i : model_.all()) {
+    if (times_.contains(i.id) || freed_.contains(i.id)) continue;
+    if (open && i.state == State::Scheduled) toStart.push_back(i.id);
+    if (!open && (i.state == State::Downloading || i.state == State::Queued)) toHold.push_back(i.id);
+  }
+  std::ranges::reverse(toStart);  // önce eklenen önce başlasın
+  for (const qint64 id : toStart) start(id);
+  for (const qint64 id : toHold) videos_->contains(id) ? videos_->pause(id, State::Scheduled) : engine_->hold(id, true);
+  model_.refreshScheduled();
+}
+
+void Backend::setStartTime(qint64 id, const QDateTime& time) {
+  if (time.isValid()) times_[id] = time;
+  else if (times_.erase(id) == 0) return;
+  saveTimes();
+}
+
+void Backend::saveTimes() const {
+  QJsonObject all;
+  for (const auto& [id, time] : times_) all[QString::number(id)] = time.toString(Qt::ISODate);
+  QSaveFile f(timesPath_);
+  if (f.open(QIODevice::WriteOnly)) f.write(QJsonDocument(all).toJson(QJsonDocument::Compact)), f.commit();
+}
+
+QDateTime Backend::nextTime(const QString& text) const {
+  const QTime time = QTime::fromString(text, kTime);
+  if (!time.isValid()) return {};
+  const QDateTime now = clock_();
+  const QDateTime today(now.date(), time);
+  return today > now ? today : QDateTime(now.date().addDays(1), time);
+}
+
+QString Backend::schedule(qint64 id, const QString& time) {
+  const DownloadInfo* info = model_.find(id);
+  const QDateTime when = nextTime(time);
+  if (!info || info->state == State::Finished) return "Bitmiş indirme zamanlanamaz.";
+  if (!when.isValid()) return "Geçerli bir saat seç.";
+  freed_.erase(id);
+  setStartTime(id, when);
+  hold(id);
+  model_.refreshScheduled();
+  return {};
+}
+
+// Saat okunuşunun son sözcüğüne göre ek: "sıfır sıfır" okunmaz, tam saatte saat adı okunur.
+QString Backend::timeWithSuffix(QTime time) {
+  static const char* ones[] = {"da", "de", "de", "te", "te", "te", "da", "de", "de", "da"};
+  static const char* tens[] = {"da", "da", "de", "da", "ta", "de"};
+  const int n = time.minute() ? time.minute() : time.hour();
+  return time.toString(kTime) + "'" + (n % 10 ? ones[n % 10] : tens[n / 10]);
+}
+
+QString Backend::nextTimeText(const QString& text) const {
+  const QDateTime when = nextTime(text);
+  if (!when.isValid()) return {};
+  return (when.date() == clock_().date() ? "Bugün " : "Yarın ") + timeWithSuffix(when.time()) + " başlar";
+}
+
+QString Backend::scheduleText(qint64 id) const {
+  const auto it = times_.find(id);
+  if (it == times_.end())
+    return windowEnabled() ? timeWithSuffix(QTime::fromString(windowStart(), kTime)) + " başlayacak (indirme saatleri)" : "Zamanlandı";
+  const qint64 days = clock_().date().daysTo(it->second.date());
+  const QString day = days <= 0 ? "Bugün" : days == 1 ? "Yarın" : it->second.date().toString("d MMMM");
+  return day + " " + timeWithSuffix(it->second.time()) + " başlayacak";
+}
+
+QString Backend::addVideo(const QString& pageUrl, const QString& title, const QString& quality, const QString& when) {
   VideoRequest request;
   request.url = pageUrl;
   request.title = title;
   request.quality = quality;
-  return addVideo(std::move(request));
+  return addVideo(std::move(request), when);
 }
 
-QString Backend::addVideo(VideoRequest r) {
+QString Backend::addVideo(VideoRequest r, const QString& when) {
   r.url = cleanUrl(r.url);
   r.media = cleanUrl(r.media);
   r.referer = cleanUrl(r.referer);
@@ -290,14 +445,21 @@ QString Backend::addVideo(VideoRequest r) {
   r.userAgent = r.userAgent.simplified().left(500);
   if (r.url.isEmpty()) return kBadLink;
   if (!QStringList{"best", "1080", "720", "audio"}.contains(r.quality)) return "Bilinmeyen kalite seçimi.";
+  const QDateTime startAt = nextTime(when);
+  if (!startAt.isValid() && !QStringList{"now", "later", "window"}.contains(when)) return kBadTime;
   // Aynı sayfada birden çok video olabilir; yakalanan yayın da aynıysa bu aynı videodur.
   if (const qint64 existing = videos_->findUnfinished(r.media.isEmpty() ? r.url : r.media, r.quality)) {
-    videos_->resume(existing);
+    resume(existing);
     return {};
   }
   try {
     const auto folder = folderFor(r.quality == "audio" ? "a.mp3" : "a.mp4", "");
-    videos_->add(engine_->reserveId(), r, qs(folder.string()));
+    const qint64 id = engine_->reserveId();
+    if (when == "now") freed_.insert(id);
+    setStartTime(id, startAt);
+    const bool later = when == "later";
+    videos_->add(id, r, qs(folder.string()), later || startAt.isValid() || (when == "window" && !mayRunNow()));
+    if (later) videos_->pause(id);
   } catch (const std::exception& e) {
     return "İndirme kaydedilemedi: " + QString::fromUtf8(e.what());
   }
@@ -328,6 +490,7 @@ void Backend::remove(qint64 id, bool trashFile) {
   if (!info) return;
   if (info->state == State::Finished && trashFile) QFile::moveToTrash(qs(info->finalPath.string()));
   removed_.insert(id);
+  setStartTime(id, {});
   videos_->contains(id) ? videos_->remove(id) : engine_->remove(id, true);
   model_.remove(id);
   emit summaryChanged();

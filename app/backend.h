@@ -1,4 +1,5 @@
 #pragma once
+#include <QDateTime>
 #include <QJsonObject>
 #include <QObject>
 #include <QSettings>
@@ -31,10 +32,16 @@ class Backend : public QObject {
   Q_PROPERTY(bool sortIntoFolders READ sortIntoFolders WRITE setSortIntoFolders NOTIFY settingsChanged)
   Q_PROPERTY(int maxActive READ maxActive WRITE setMaxActive NOTIFY settingsChanged)
   Q_PROPERTY(int connections READ connections WRITE setConnections NOTIFY settingsChanged)
+  // Günlük indirme saatleri. Kapalıyken windowText boştur.
+  Q_PROPERTY(bool windowEnabled READ windowEnabled NOTIFY settingsChanged)
+  Q_PROPERTY(QString windowStart READ windowStart NOTIFY settingsChanged)
+  Q_PROPERTY(QString windowEnd READ windowEnd NOTIFY settingsChanged)
+  Q_PROPERTY(QString windowText READ windowText NOTIFY settingsChanged)
   Q_PROPERTY(qint64 rateLimit READ rateLimit WRITE setRateLimit NOTIFY settingsChanged)
 
  public:
-  Backend(const QString& dbPath, const QString& settingsPath, QObject* parent = nullptr);
+  using Clock = std::function<QDateTime()>;  // testler saati kendileri verir
+  Backend(const QString& dbPath, const QString& settingsPath, QObject* parent = nullptr, Clock clock = {});
   ~Backend() override;
 
   FilterModel* downloads() { return &filter_; }
@@ -58,10 +65,23 @@ class Backend : public QObject {
   // İkinci durumda listede iz kalmaz; indirmeyi tarayıcı sürdürür.
   void addFromBrowser(const BrowserDownload& download, BrowserReply reply);
 
+  bool windowEnabled() const;
+  QString windowStart() const;
+  QString windowEnd() const;
+  QString windowText() const;
+  Q_INVOKABLE void setWindow(bool enabled, const QString& start, const QString& end);  // "SS:dd"
+  static bool insideWindow(QTime now, QTime start, QTime end);  // başlangıç dahil, bitiş hariç
+  static QString timeWithSuffix(QTime time);                    // "23:00'da"
+  // İndirmeyi verilen saate ("SS:dd", geçmişse yarın) bırakır.
+  Q_INVOKABLE QString schedule(qint64 id, const QString& time);
+  Q_INVOKABLE QString nextTimeText(const QString& time) const;  // "Yarın 08:00'de başlar"
+  void checkSchedule();  // zamanı gelenleri başlatır, saat dışında kalanları durdurur
+
+  // when: "now", "later" (elle başlatılır), "window" (indirme saatlerinde) veya "SS:dd".
   // Sorun varsa kullanıcıya gösterilecek metni, yoksa boş metin döner.
-  Q_INVOKABLE QString add(const QString& url, const QString& name = {}, const QString& folder = {}, bool startNow = true);
-  Q_INVOKABLE QString addVideo(const QString& pageUrl, const QString& title, const QString& quality);
-  QString addVideo(VideoRequest request);  // eklentiden, ek bilgilerle
+  Q_INVOKABLE QString add(const QString& url, const QString& name = {}, const QString& folder = {}, const QString& when = "now");
+  Q_INVOKABLE QString addVideo(const QString& pageUrl, const QString& title, const QString& quality, const QString& when = "window");
+  QString addVideo(VideoRequest request, const QString& when = "window");  // eklentiden, ek bilgilerle
   Q_INVOKABLE bool isVideoPage(const QString& url) const;  // bilinen video sitesi mi?
   Q_INVOKABLE QString refreshUrl(qint64 id, const QString& url);
   Q_INVOKABLE void pause(qint64 id);
@@ -99,13 +119,24 @@ class Backend : public QObject {
   std::filesystem::path folderFor(const std::string& name, const std::string& mimeType) const;  // her iş parçacığından
   void loadFolderSettings();
   void shareRateLimit();
+  bool mayRunNow() const;  // indirme saatleri kapalı veya şu an içindeyiz
+  void hold(qint64 id);
+  void start(qint64 id);  // zamanlayıcı adına
+  void setStartTime(qint64 id, const QDateTime& time);
+  void saveTimes() const;
+  QString scheduleText(qint64 id) const;
+  QDateTime nextTime(const QString& time) const;  // bozuksa geçersiz
 
   QSettings settings_;
   DownloadModel model_;
   FilterModel filter_;
   std::set<qint64> removed_;
   std::map<qint64, Pending> pending_;  // tarayıcının yanıtını beklediği indirmeler
-  QTimer summaryTimer_;
+  QTimer summaryTimer_, scheduleTimer_;
+  Clock clock_;
+  QString timesPath_;
+  std::map<qint64, QDateTime> times_;  // dosyaya özel başlama zamanları
+  std::set<qint64> freed_;             // kullanıcının indirme saatleri dışında elle başlattıkları
   mutable std::mutex folderMutex_;
   std::filesystem::path baseFolder_;
   bool sortIntoFolders_ = true;
