@@ -1,0 +1,55 @@
+#pragma once
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "types.h"
+
+namespace kepce {
+
+struct DownloadInfo {
+  int64_t id = 0;
+  std::string url;
+  std::filesystem::path finalPath;
+  State state = State::Queued;
+  ErrorCode error = ErrorCode::None;
+  int httpStatus = 0;
+  int64_t size = -1, downloaded = 0;
+  double bytesPerSec = 0;
+  int activeConnections = 0;
+  bool resumable = false;
+};
+
+struct EngineOptions {
+  std::filesystem::path dbPath;
+  // Ağ iş parçacığında çağrılır; kısa sürmelidir. Engine işlevlerini çağırabilir.
+  std::function<void(const DownloadInfo&)> onUpdate;
+  std::vector<std::chrono::milliseconds> retryDelays{
+      std::chrono::seconds(2), std::chrono::seconds(4), std::chrono::seconds(8), std::chrono::seconds(16),
+      std::chrono::seconds(30)};
+};
+
+// İndirme motoru. Genel işlevler her iş parçacığından çağrılabilir ve ağı beklemez.
+class Engine {
+ public:
+  explicit Engine(EngineOptions options);  // veritabanı açılamazsa std::runtime_error
+  ~Engine();                               // bağlantıları keser, son durumu kaydeder
+
+  int64_t add(DownloadRequest request);
+  void pause(int64_t id);
+  void resume(int64_t id);
+  void resumeInterrupted();  // önceki açılıştan yarım kalanlar
+  void restart(int64_t id);  // baştan indirir
+  void refreshUrl(int64_t id, std::string url);
+  void remove(int64_t id, bool deletePart);  // bitmiş dosyaya dokunmaz
+  void setRateLimit(int64_t bytesPerSec);    // 0: sınırsız
+  std::vector<DownloadInfo> list() const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace kepce

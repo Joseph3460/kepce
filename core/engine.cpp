@@ -1,0 +1,489 @@
+#include "engine.h"
+
+#include <curl/curl.h>
+
+#include <algorithm>
+#include <atomic>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <system_error>
+
+#include "filename.h"
+#include "http_headers.h"
+#include "part_file.h"
+#include "segments.h"
+#include "store.h"
+#include "worker.h"
+
+namespace kepce {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+constexpr auto kPublishInterval = 500ms;
+constexpr int kMaxConnections = 32;
+
+struct Task;
+
+// Tek bir HTTP isteği. Yalnızca ağ iş parçacığında kullanılır.
+struct Connection {
+  Task* task = nullptr;
+  CURL* easy = nullptr;
+  curl_slist* headerList = nullptr;
+  char errorBuffer[CURL_ERROR_SIZE] = {};
+  int segment = -1;          // -1: yoklama, parça henüz verilmedi
+  int64_t requestedEnd = 0;  // isteğin kapsadığı son
+  bool checked = false;      // yanıt başlıkları doğrulandı
+  bool segmentDone = false;
+  ErrorCode verdict = ErrorCode::None;
+  // Son yanıtın başlıkları (yönlendirmede sıfırlanır)
+  std::string etag, lastModified, disposition, contentRange, retryAfter;
+
+  ~Connection() {
+    if (easy) curl_easy_cleanup(easy);
+    curl_slist_free_all(headerList);
+  }
+};
+
+struct Task {
+  DownloadRecord record;
+  std::optional<SegmentMap> map;
+  std::shared_ptr<PartFile> file;
+  std::vector<std::unique_ptr<Connection>> connections;
+  bool finishing = false;
+  int64_t speedMark = 0;
+  double speed = 0;
+};
+
+bool isHttpUrl(const std::string& url) {
+  CURLU* u = curl_url();
+  char *scheme = nullptr, *host = nullptr;
+  const bool ok = curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK &&
+                  curl_url_get(u, CURLUPART_SCHEME, &scheme, 0) == CURLUE_OK &&
+                  curl_url_get(u, CURLUPART_HOST, &host, 0) == CURLUE_OK && *host &&
+                  (std::string_view(scheme) == "http" || std::string_view(scheme) == "https");
+  curl_free(scheme);
+  curl_free(host);
+  curl_url_cleanup(u);
+  return ok;
+}
+
+// Başlık değerine satır sonu sokulmasını engeller.
+void stripControls(std::string& s) {
+  std::erase_if(s, [](unsigned char c) { return c < 0x20 || c == 0x7F; });
+}
+
+ErrorCode fileErrorCode(const std::system_error& e) {
+  return e.code().value() == ENOSPC || e.code().value() == EDQUOT ? ErrorCode::DiskFull : ErrorCode::FileError;
+}
+
+}  // namespace
+
+struct Engine::Impl {
+  EngineOptions options;
+  Store store;
+  CURLM* multi = nullptr;
+
+  mutable std::mutex mutex;  // commands ve infos
+  std::vector<std::function<void()>> commands;
+  std::map<int64_t, DownloadInfo> infos;
+
+  std::map<int64_t, std::unique_ptr<Task>> tasks;  // yalnızca ağ iş parçacığı
+  Clock::time_point lastPublish = Clock::now();
+  std::atomic<bool> stop = false;
+  std::unique_ptr<Worker> worker;  // disk eşitleme ve veritabanı
+  std::thread network;
+
+  explicit Impl(EngineOptions o) : options(std::move(o)), store(options.dbPath) {
+    static const CURLcode global = curl_global_init(CURL_GLOBAL_DEFAULT);
+    multi = curl_multi_init();
+    if (global != CURLE_OK || !multi) throw std::runtime_error("libcurl başlatılamadı");
+    for (DownloadRecord& r : store.loadAll()) {
+      auto task = std::make_unique<Task>();
+      task->record = std::move(r);
+      if (!task->record.segments.empty()) task->map.emplace(task->record.segments);
+      infos[task->record.id] = describe(*task);
+      tasks[task->record.id] = std::move(task);
+    }
+    worker = std::make_unique<Worker>();
+    network = std::thread([this] { run(); });
+  }
+
+  ~Impl() {
+    stop = true;
+    curl_multi_wakeup(multi);
+    network.join();
+    worker.reset();  // bekleyen kayıtları bitirir
+    commands.clear();
+    tasks.clear();
+    curl_multi_cleanup(multi);
+  }
+
+  // --- İş parçacıkları arası iletişim ---
+
+  void post(std::function<void()> command) {
+    {
+      std::lock_guard lock(mutex);
+      commands.push_back(std::move(command));
+    }
+    curl_multi_wakeup(multi);
+  }
+
+  void postTo(int64_t id, std::function<void(Task&)> command) {
+    post([this, id, command = std::move(command)] {
+      if (const auto it = tasks.find(id); it != tasks.end()) command(*it->second);
+    });
+  }
+
+  static DownloadInfo describe(const Task& t) {
+    const DownloadRecord& r = t.record;
+    int64_t downloaded = t.map ? t.map->downloaded() : 0;
+    if (r.state == State::Finished) downloaded = r.size;
+    return {r.id, r.request.url, r.finalPath, r.state, r.error, r.httpStatus, r.size, downloaded,
+            r.state == State::Downloading ? t.speed : 0, static_cast<int>(t.connections.size()), r.resumable};
+  }
+
+  void publish(const Task& t) {
+    const DownloadInfo info = describe(t);
+    {
+      std::lock_guard lock(mutex);
+      infos[info.id] = info;
+    }
+    if (options.onUpdate) options.onUpdate(info);
+  }
+
+  // --- Ağ döngüsü ---
+
+  void run() {
+    while (!stop) {
+      std::vector<std::function<void()>> batch;
+      {
+        std::lock_guard lock(mutex);
+        batch.swap(commands);
+      }
+      for (auto& command : batch) command();
+
+      int running = 0;
+      curl_multi_perform(multi, &running);
+      int left = 0;
+      while (CURLMsg* m = curl_multi_info_read(multi, &left)) {
+        if (m->msg != CURLMSG_DONE) continue;
+        Connection* c = nullptr;
+        curl_easy_getinfo(m->easy_handle, CURLINFO_PRIVATE, &c);
+        onDone(*c, m->data.result);
+      }
+
+      const bool busy = tick(Clock::now());
+      curl_multi_poll(multi, nullptr, 0, busy ? 50 : 60000, nullptr);
+    }
+    for (auto& [id, t] : tasks) closeConnections(*t);
+  }
+
+  // Süren bir iş varsa true.
+  bool tick(Clock::time_point now) {
+    const double elapsed = std::chrono::duration<double>(now - lastPublish).count();
+    const bool publishNow = now - lastPublish >= kPublishInterval;
+    if (publishNow) lastPublish = now;
+    bool busy = false;
+    for (auto& [id, t] : tasks) {
+      if (t->record.state != State::Downloading || t->finishing) continue;
+      busy = true;
+      fill(*t);
+      if (publishNow) {
+        const int64_t done = t->map ? t->map->downloaded() : 0;
+        const double current = static_cast<double>(std::max<int64_t>(0, done - t->speedMark)) / elapsed;
+        t->speed = t->speed == 0 ? current : t->speed * 0.6 + current * 0.4;
+        t->speedMark = done;
+        publish(*t);
+      }
+    }
+    return busy;
+  }
+
+  // Görevin gereken bağlantılarını açar.
+  void fill(Task& t) {
+    if (t.record.state != State::Downloading || t.finishing) return;
+    if (t.connections.empty()) connect(t, -1);
+  }
+
+  void connect(Task& t, int segment) {
+    auto owned = std::make_unique<Connection>();
+    Connection& c = *owned;
+    c.task = &t;
+    c.segment = segment;
+    c.easy = curl_easy_init();
+    if (!c.easy) return fail(t, ErrorCode::Network);
+    const DownloadRequest& q = t.record.request;
+
+    const auto set = [&](CURLoption option, auto value) { curl_easy_setopt(c.easy, option, value); };
+    set(CURLOPT_URL, q.url.c_str());
+    set(CURLOPT_PROTOCOLS_STR, "http,https");
+    set(CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+    set(CURLOPT_FOLLOWLOCATION, 1L);
+    set(CURLOPT_MAXREDIRS, 10L);
+    // HTTP/2 istekleri tek bağlantıda birleştirir; parçalamanın yararı kalmaz.
+    set(CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
+    set(CURLOPT_NOSIGNAL, 1L);
+    set(CURLOPT_CONNECTTIMEOUT, 20L);
+    set(CURLOPT_LOW_SPEED_LIMIT, 1L);
+    set(CURLOPT_LOW_SPEED_TIME, 30L);
+    set(CURLOPT_BUFFERSIZE, 256L * 1024);
+    set(CURLOPT_ERRORBUFFER, c.errorBuffer);
+    set(CURLOPT_USERAGENT, q.userAgent.empty() ? "Kepce/0.1" : q.userAgent.c_str());
+    if (!q.referer.empty()) set(CURLOPT_REFERER, q.referer.c_str());
+    if (!q.cookie.empty()) set(CURLOPT_COOKIE, q.cookie.c_str());
+
+    c.headerList = curl_slist_append(c.headerList, "Accept-Encoding: identity");
+    c.headerList = curl_slist_append(c.headerList, "Range: bytes=0-");
+    set(CURLOPT_HTTPHEADER, c.headerList);
+
+    set(CURLOPT_PRIVATE, &c);
+    set(CURLOPT_HEADERFUNCTION, &onHeader);
+    set(CURLOPT_HEADERDATA, &c);
+    set(CURLOPT_WRITEFUNCTION, &onWrite);
+    set(CURLOPT_WRITEDATA, &c);
+    t.connections.push_back(std::move(owned));
+    curl_multi_add_handle(multi, c.easy);
+  }
+
+  void close(Connection& c) {
+    Task& t = *c.task;
+    curl_multi_remove_handle(multi, c.easy);
+    if (c.segment >= 0) t.map->release(c.segment);
+    std::erase_if(t.connections, [&](const auto& p) { return p.get() == &c; });
+  }
+
+  void closeConnections(Task& t) {
+    while (!t.connections.empty()) close(*t.connections.back());
+  }
+
+  // --- libcurl geri çağrıları ---
+
+  static size_t onHeader(char* data, size_t size, size_t count, void* user) {
+    auto& c = *static_cast<Connection*>(user);
+    std::string_view line(data, size * count);
+    if (line.starts_with("HTTP/")) {
+      c.etag.clear(), c.lastModified.clear(), c.disposition.clear(), c.contentRange.clear(), c.retryAfter.clear();
+      return line.size();
+    }
+    const size_t colon = line.find(':');
+    if (colon == std::string_view::npos) return line.size();
+    std::string_view value = line.substr(colon + 1);
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.remove_prefix(1);
+    while (!value.empty() && (value.back() == '\r' || value.back() == '\n' || value.back() == ' ')) value.remove_suffix(1);
+    const std::string name(line.substr(0, colon));
+    const auto keep = [&](const char* wanted, std::string& target) {
+      if (curl_strequal(name.c_str(), wanted)) target = value;
+    };
+    keep("ETag", c.etag);
+    keep("Last-Modified", c.lastModified);
+    keep("Content-Disposition", c.disposition);
+    keep("Content-Range", c.contentRange);
+    keep("Retry-After", c.retryAfter);
+    return line.size();
+  }
+
+  // Beklenenden farklı değer dönmek libcurl'de bağlantıyı keser.
+  static size_t onWrite(char* data, size_t size, size_t count, void* user) {
+    auto& c = *static_cast<Connection*>(user);
+    const size_t n = size * count;
+    const size_t abort = n + 1;
+    try {
+      if (!c.checked) check(c);
+      if (c.verdict != ErrorCode::None || c.segmentDone) return abort;
+      SegmentMap& map = *c.task->map;
+      const Segment s = map.at(c.segment);
+      const int64_t accepted = std::min<int64_t>(static_cast<int64_t>(n), s.end - s.pos);
+      c.task->file->write(s.pos, data, static_cast<size_t>(accepted));
+      map.advance(c.segment, accepted);
+      if (s.pos + accepted == s.end) {
+        c.segmentDone = true;
+        // Parça bölündüyse sunucu göndermeyi sürdürür; bağlantı burada kesilir.
+        if (accepted < static_cast<int64_t>(n) || s.end != c.requestedEnd) return abort;
+      }
+      return n;
+    } catch (const std::system_error& e) {
+      c.verdict = fileErrorCode(e);
+    } catch (...) {
+      c.verdict = ErrorCode::FileError;
+    }
+    return abort;
+  }
+
+  // Yanıt başlıklarını denetler; sorun varsa c.verdict'i doldurur.
+  static void check(Connection& c) {
+    c.checked = true;
+    checkProbe(c);
+  }
+
+  // İlk yanıt: boyutu öğrenir, dosyayı oluşturur ve ilk parçayı bu bağlantıya verir.
+  static void checkProbe(Connection& c) {
+    Task& t = *c.task;
+    DownloadRecord& r = t.record;
+    long status = 0;
+    curl_easy_getinfo(c.easy, CURLINFO_RESPONSE_CODE, &status);
+    int64_t size = -1;
+    bool resumable = false;
+    if (status == 206) {
+      const auto range = parseContentRange(c.contentRange);
+      if (!range || range->begin != 0) {
+        c.verdict = ErrorCode::BadResponse;
+        return;
+      }
+      size = range->total;
+      resumable = size > 0;
+    } else if (status == 200) {
+      curl_off_t length = -1;
+      curl_easy_getinfo(c.easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
+      size = length;
+    } else if (status == 416 && (c.contentRange.empty() || c.contentRange == "bytes */0")) {
+      size = 0;  // boş dosyada "0-" aralığı karşılanamaz
+    } else {
+      r.httpStatus = static_cast<int>(status);
+      c.verdict = ErrorCode::HttpStatus;
+      return;
+    }
+
+    char* effective = nullptr;
+    curl_easy_getinfo(c.easy, CURLINFO_EFFECTIVE_URL, &effective);
+    const std::string name = r.request.filename.empty() ? pickFilename(c.disposition, effective ? effective : "")
+                                                        : sanitizeFilename(r.request.filename);
+    try {
+      t.file = std::make_shared<PartFile>(PartFile::create(r.request.dir, name, size));
+    } catch (const std::system_error& e) {
+      c.verdict = fileErrorCode(e);
+      return;
+    }
+    r.finalPath = t.file->finalPath();
+    r.size = size;
+    r.resumable = resumable;
+    r.etag = c.etag;
+    r.lastModified = c.lastModified;
+    r.httpStatus = 0;
+    t.map.emplace(size);
+    if (const auto id = t.map->claim()) {
+      c.segment = *id;
+      c.requestedEnd = t.map->at(*id).end;
+    } else {
+      c.segmentDone = true;
+    }
+  }
+
+  // --- Bağlantı sonucu ---
+
+  void onDone(Connection& c, CURLcode result) {
+    Task& t = *c.task;
+    if (!c.checked && result == CURLE_OK) check(c);
+    const ErrorCode verdict = c.verdict;
+    if (result == CURLE_OK && verdict == ErrorCode::None && c.segment >= 0 && t.record.size < 0) t.map->markEof(c.segment);
+    close(c);
+
+    if (verdict != ErrorCode::None) return fail(t, verdict);
+    if (t.map && t.map->complete()) return finish(t);
+    if (result == CURLE_UNSUPPORTED_PROTOCOL || result == CURLE_URL_MALFORMAT) return fail(t, ErrorCode::InvalidUrl);
+    if (result == CURLE_TOO_MANY_REDIRECTS) return fail(t, ErrorCode::BadResponse);
+    fail(t, ErrorCode::Network);
+  }
+
+  void fail(Task& t, ErrorCode error) {
+    closeConnections(t);
+    t.record.state = State::Error;
+    t.record.error = error;
+    save(t);
+    publish(t);
+  }
+
+  void save(Task& t) {
+    if (t.map) t.record.segments = t.map->snapshot();
+    worker->post([this, record = t.record, file = t.file] {
+      try {
+        if (file) file->sync();
+      } catch (const std::system_error&) {
+        return;  // diske inmemiş veriyi indi diye kaydetme
+      }
+      trySave(record);
+    });
+  }
+
+  // Yazılamazsa eski kayıt geçerli kalır; en kötü ihtimalle son saniyeler yeniden iner.
+  void trySave(const DownloadRecord& record) {
+    try {
+      store.save(record);
+    } catch (const std::exception&) {
+    }
+  }
+
+  void finish(Task& t) {
+    closeConnections(t);
+    t.finishing = true;
+    t.record.size = t.map->downloaded();
+    t.record.segments = t.map->snapshot();
+    worker->post([this, record = t.record, file = std::move(t.file)]() mutable {
+      trySave(record);
+      try {
+        record.finalPath = file->finish();
+        record.state = State::Finished;
+        record.error = ErrorCode::None;
+        record.request.cookie.clear();
+        record.segments.clear();
+      } catch (const std::system_error& e) {
+        record.state = State::Error;
+        record.error = fileErrorCode(e);
+      }
+      trySave(record);
+      postTo(record.id, [this, record](Task& task) {
+        task.record = record;
+        task.finishing = false;
+        if (record.state == State::Finished) task.map.reset();
+        publish(task);
+      });
+    });
+  }
+
+  void begin(Task& t) {
+    if (!isHttpUrl(t.record.request.url)) return fail(t, ErrorCode::InvalidUrl);
+    t.record.state = State::Downloading;
+    t.record.error = ErrorCode::None;
+    t.speedMark = t.map ? t.map->downloaded() : 0;
+    t.speed = 0;
+    save(t);
+    publish(t);
+  }
+};
+
+Engine::Engine(EngineOptions options) : impl_(std::make_unique<Impl>(std::move(options))) {}
+Engine::~Engine() = default;
+
+int64_t Engine::add(DownloadRequest request) {
+  stripControls(request.url);
+  stripControls(request.cookie);
+  stripControls(request.referer);
+  stripControls(request.userAgent);
+  request.connections = std::clamp(request.connections, 1, kMaxConnections);
+  auto task = std::make_shared<std::unique_ptr<Task>>(std::make_unique<Task>());
+  DownloadRecord& r = (*task)->record;
+  r.request = std::move(request);
+  r.id = impl_->store.insert(r);
+  const int64_t id = r.id;
+  {
+    std::lock_guard lock(impl_->mutex);
+    impl_->infos[id] = Impl::describe(**task);
+  }
+  impl_->post([impl = impl_.get(), task, id] {
+    Task& t = *(impl->tasks[id] = std::move(*task));
+    impl->begin(t);
+  });
+  return id;
+}
+
+std::vector<DownloadInfo> Engine::list() const {
+  std::lock_guard lock(impl_->mutex);
+  std::vector<DownloadInfo> out;
+  for (const auto& [id, info] : impl_->infos) out.push_back(info);
+  return out;
+}
+
+}  // namespace kepce

@@ -65,11 +65,11 @@ class TestServer {
   }
   std::string url(const std::string& query = "") const { return base_ + "/file.bin?" + query; }
   void set(const std::string& query) const { httpGet(base_ + "/set?" + query, {}, true); }
-  QJsonArray log() const { return QJsonDocument::fromJson(httpGet(base_ + "/log").body).array(); }
+  const QJsonArray log() const { return QJsonDocument::fromJson(httpGet(base_ + "/log").body).array(); }
 
   static QByteArray body(int64_t size, int seed = 0) {
     QByteArray b(size, Qt::Uninitialized);
-    for (int64_t i = 0; i < size; ++i) b[i] = static_cast<char>(i * 31 + (i >> 8) * 17 + (i >> 16) * 13 + seed);
+    for (int64_t i = 0; i < size; ++i) b.data()[i] = static_cast<char>(i * 31 + (i >> 8) * 17 + (i >> 16) * 13 + seed);
     return b;
   }
 
