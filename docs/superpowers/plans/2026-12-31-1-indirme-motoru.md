@@ -50,7 +50,7 @@ Tüm testler: `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --
 
 ---
 
-### Görev 1: İskelet, dosya adı ve başlık okuma
+### Task 1: İskelet, dosya adı ve başlık okuma
 
 **Dosyalar:** `CMakeLists.txt` dosyaları, `.gitignore` (`build*/`), `core/filename.*`, `core/http_headers.*`, `tests/test_filename.cpp`, `tests/test_headers.cpp`
 
@@ -88,7 +88,7 @@ QCOMPARE(ifRangeValue("\"a\"", "x"), "\"a\"");
 - [ ] Derle; tanımsız işlev hatasını gör. İşlevleri yaz, testler geçsin.
 - [ ] Commit: `feat: proje iskeleti, dosya adı ve başlık okuma`
 
-### Görev 2: Parça haritası
+### Task 2: Parça haritası
 
 **Dosyalar:** `core/types.h`, `core/segments.*`, `tests/test_segments.cpp`
 
@@ -122,7 +122,7 @@ public:
 - [ ] Testlerin düştüğünü gör, sınıfı yaz, geçir.
 - [ ] Commit: `feat: dinamik parça haritası`
 
-### Görev 3: Geçici dosya ve kayıt
+### Task 3: Geçici dosya ve kayıt
 
 **Dosyalar:** `core/types.h`, `core/part_file.*`, `core/store.*`, `tests/test_storage.cpp`
 
@@ -160,7 +160,7 @@ public:
 - [ ] `PRAGMA user_version = 1`, WAL kipi ve `secure_delete` ile yaz; testleri geçir.
 - [ ] Commit: `feat: geçici dosya ve SQLite kaydı`
 
-### Görev 4: Test sunucusu
+### Task 4: Test sunucusu
 
 **Dosyalar:** `tests/server.py`, `tests/server_fixture.h`, `tests/test_server.cpp`
 
@@ -173,7 +173,7 @@ Gövde baytı: `(i*31 + (i>>8)*17 + seed) & 0xff`; C++ ve Python'da aynı.
 - [ ] Testi yaz: `bytes=5-9` isteği `206`, `Content-Range: bytes 5-9/100` ve doğru 5 baytı verir; `If-Range` tutmazsa `200` ve tam gövde gelir. Sunucuyu yaz, geçir.
 - [ ] Commit: `test: yerel hata üreten HTTP sunucusu`
 
-### Görev 5: Tek bağlantıyla indirme
+### Task 5: Tek bağlantıyla indirme
 
 **Dosyalar:** `core/engine.*`, `tests/test_engine_basic.cpp`
 
@@ -212,7 +212,7 @@ public:
 - [ ] Komut kuyruğunu `curl_multi_wakeup` ile uyandır. İlk istek `Range: bytes=0-`; yoklama bağlantısı ilk parça olarak kullanılır, ikinci istek atılmaz. Bağlantı zaman aşımı 20 sn, 30 sn veri gelmezse ağ hatası.
 - [ ] Testleri geçir. Commit: `feat: temel indirme motoru`
 
-### Görev 6: Paralel bağlantı ve yeniden deneme
+### Task 6: Paralel bağlantı ve yeniden deneme
 
 **Dosyalar:** `core/engine.*`, `tests/test_engine_parallel.cpp`
 
@@ -227,7 +227,7 @@ public:
 - [ ] Başlıklar `206` ile doğrulanınca `claim()` ile ek bağlantı aç; bağlantı bitince yeniden `claim()`. Bölünen parçanın eski bağlantısı yeni `end` noktasında kesilir ve bu hata sayılmaz. Her parça yanıtının `Content-Range` başlangıcı ve toplamı denetlenir.
 - [ ] Testleri geçir. Commit: `feat: paralel bağlantı ve yeniden deneme`
 
-### Görev 7: Duraklatma, çökmeden kurtarma, link yenileme
+### Task 7: Duraklatma, çökmeden kurtarma, link yenileme
 
 **Dosyalar:** `core/engine.*`, `tests/test_engine_resume.cpp`, `tests/crash_child.cpp`
 
@@ -244,7 +244,7 @@ public:
 - [ ] Kayıt iş parçacığını Genel Kurallar'daki sırayla ekle; devam isteğinde `ifRangeValue` gönder.
 - [ ] Testleri geçir. Commit: `feat: güvenli devam etme ve link yenileme`
 
-### Görev 8: Hız sınırı
+### Task 8: Hız sınırı
 
 **Dosyalar:** `core/rate_limiter.*`, `core/engine.*`, `tests/test_rate_limit.cpp`
 
@@ -262,7 +262,7 @@ public:
 - [ ] `allow` false ise yazma işlevi `CURL_WRITEFUNC_PAUSE` döner; ağ döngüsü 50 ms'de bir duraklayanları açar. Testleri geçir.
 - [ ] Commit: `feat: toplam hız sınırı`
 
-### Görev 9: Komut satırı ve son kontrol
+### Task 9: Komut satırı ve son kontrol
 
 **Dosyalar:** `cli/main.cpp`, `README.md`, `tests/test_cli.py`
 
