@@ -11,3 +11,4 @@ endfunction()
 
 kepce_test(test_filename)
 kepce_test(test_headers)
+kepce_test(test_segments)
