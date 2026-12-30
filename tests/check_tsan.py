@@ -5,14 +5,16 @@ Qt Test'in "QtTest Watchdog" iş parçacığı Qt'nin içinde yanlış alarm ür
 susturma kuralları Qt Test üzerinden çağrılan bizim kodumuzu da gizleyeceği için burada ayıklanır.
 
 Kuyruklu QMetaObject::invokeMethod da yanlış alarm üretir: veri kopyalanarak devredilir, ama kuyruğun
-kilidi denetimsiz derlenmiş libQt6Core içindedir. Yalnızca bir yanı bu devri kuran, öbür yanı olayı
-işleyen veya silen raporlar ayıklanır.
+kilidi denetimsiz derlenmiş libQt6Core içindedir. Yalnızca, çakışan erişimlerden biri iletiyi
+hazırlarken (invokeMethod içinde, kuyruğa konmadan önce) yapılmışsa rapor ayıklanır.
 """
+import re
 import sys
 from pathlib import Path
 
 def queued_call(report):
-    return "invokeMethodCallableHelper" in report and ("QObject::event(QEvent*)" in report or "~QCallableObject" in report)
+    accesses = report.split("\n\n")[:2]  # çakışan iki erişim; sonrası yalnızca bilgi
+    return any(re.search(r"\binvokeMethod(CallableHelper|Impl)\b", a) for a in accesses)
 
 
 bad = []
