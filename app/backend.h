@@ -1,8 +1,11 @@
 #pragma once
+#include <QJsonObject>
 #include <QObject>
 #include <QSettings>
 #include <QTimer>
 #include <QVariantList>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -10,6 +13,13 @@
 #include "downloadmodel.h"
 
 // Arayüzün konuştuğu tek nesne. Yalnızca arayüz iş parçacığında kullanılır.
+// Tarayıcı eklentisinden gelen indirme.
+struct BrowserDownload {
+  QString url, cookie, referer, userAgent;
+  QString mimeType;  // tarayıcının gördüğü tür; bilinmiyorsa boş
+  qint64 size = -1;  // tarayıcının gördüğü boyut
+};
+
 class Backend : public QObject {
   Q_OBJECT
   Q_PROPERTY(FilterModel* downloads READ downloads CONSTANT)
@@ -42,6 +52,11 @@ class Backend : public QObject {
   qint64 rateLimit() const;
   void setRateLimit(qint64 bytesPerSec);
 
+  using BrowserReply = std::function<void(qint64 id, const QString& error)>;
+  // Sunucu yanıtı doğrulanınca reply(id, ""), Kepçe indiremeyecekse reply(0, neden) çağrılır.
+  // İkinci durumda listede iz kalmaz; indirmeyi tarayıcı sürdürür.
+  void addFromBrowser(const BrowserDownload& download, BrowserReply reply);
+
   // Sorun varsa kullanıcıya gösterilecek metni, yoksa boş metin döner.
   Q_INVOKABLE QString add(const QString& url, const QString& name = {}, const QString& folder = {}, bool startNow = true);
   Q_INVOKABLE QString refreshUrl(qint64 id, const QString& url);
@@ -61,13 +76,21 @@ class Backend : public QObject {
   Q_INVOKABLE QString suggestedFolder(const QString& name) const;
 
  signals:
+  void browserDownloadStarted(const QString& name);
   void summaryChanged();
   void settingsChanged();
   void downloadFinished(qint64 id, const QString& name);
   void downloadFailed(qint64 id, const QString& name, const QString& reason);
 
  private:
+  struct Pending {
+    BrowserDownload download;
+    BrowserReply reply;
+    std::unique_ptr<QTimer> deadline;
+  };
   void apply(const kepce::DownloadInfo& info);
+  void applyPending(const kepce::DownloadInfo& info);
+  void reject(qint64 id, const QString& reason);
   std::filesystem::path folderFor(const std::string& name, const std::string& mimeType) const;  // her iş parçacığından
   void loadFolderSettings();
 
@@ -75,6 +98,7 @@ class Backend : public QObject {
   DownloadModel model_;
   FilterModel filter_;
   std::set<qint64> removed_;
+  std::map<qint64, Pending> pending_;  // tarayıcının yanıtını beklediği indirmeler
   QTimer summaryTimer_;
   mutable std::mutex folderMutex_;
   std::filesystem::path baseFolder_;

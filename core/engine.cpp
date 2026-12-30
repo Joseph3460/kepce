@@ -67,6 +67,7 @@ struct Task {
   std::optional<SegmentMap> map;
   std::shared_ptr<PartFile> file;
   std::vector<std::unique_ptr<Connection>> connections;
+  bool skipQueue = false;  // sırayı beklemeden bir kez başlar
   bool waiting = false;    // sırada, yer açılınca başlar
   bool active = false;     // bu oturumda çalışıyor
   bool finishing = false;  // dosya asıl adına çevriliyor
@@ -738,9 +739,9 @@ struct Engine::Impl {
     // Diske yazılmayı bekleyen biten dosya da yer tutar.
     auto running = std::ranges::count_if(tasks, [](const auto& p) { return p.second->active; });
     for (auto& [id, t] : tasks) {
-      if (maxActive > 0 && running >= maxActive) return;
-      if (!t->waiting) continue;
+      if (!t->waiting || (maxActive > 0 && running >= maxActive && !t->skipQueue)) continue;
       t->waiting = false;
+      t->skipQueue = false;
       begin(*t);
       if (t->active) ++running;
     }
@@ -861,13 +862,14 @@ struct Engine::Impl {
 Engine::Engine(EngineOptions options) : impl_(std::make_unique<Impl>(std::move(options))) {}
 Engine::~Engine() = default;
 
-int64_t Engine::add(DownloadRequest request) {
+int64_t Engine::add(DownloadRequest request, bool skipQueue) {
   stripControls(request.url);
   stripControls(request.cookie);
   stripControls(request.referer);
   stripControls(request.userAgent);
   request.connections = std::clamp(request.connections, 1, kMaxConnections);
   auto task = std::make_shared<std::unique_ptr<Task>>(std::make_unique<Task>());
+  (*task)->skipQueue = skipQueue;
   DownloadRecord& r = (*task)->record;
   r.request = std::move(request);
   r.id = impl_->store.insert(r);

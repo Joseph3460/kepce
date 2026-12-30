@@ -58,6 +58,7 @@ Backend::~Backend() { engine_.reset(); }
 
 void Backend::apply(const DownloadInfo& info) {
   if (removed_.contains(info.id)) return;
+  if (pending_.contains(info.id)) return applyPending(info);
   const State before = model_.apply(info);
   if (before != info.state) {
     if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
@@ -170,6 +171,75 @@ QString Backend::add(const QString& text, const QString& name, const QString& fo
     return "İndirme kaydedilemedi: " + QString::fromUtf8(e.what());
   }
   return {};
+}
+
+void Backend::addFromBrowser(const BrowserDownload& download, BrowserReply reply) {
+  const QString url = cleanUrl(download.url);
+  if (url.isEmpty()) return reply(0, kBadLink);
+  for (const auto& [id, p] : pending_)
+    if (p.download.url == url) return reply(0, "Bu link şu an ekleniyor.");
+  for (const DownloadInfo& i : model_.all())
+    if (i.state != State::Finished && qs(i.url) == url) {
+      engine_->resume(i.id);
+      return reply(i.id, {});
+    }
+
+  DownloadRequest request;
+  request.url = url.toStdString();
+  request.cookie = download.cookie.toStdString();
+  request.referer = download.referer.toStdString();
+  request.userAgent = download.userAgent.toStdString();
+  request.connections = connections();
+  try {
+    const qint64 id = engine_->add(std::move(request), true);
+    auto deadline = std::make_unique<QTimer>();
+    deadline->setSingleShot(true);
+    connect(deadline.get(), &QTimer::timeout, this, [this, id] { reject(id, "Sunucu yanıt vermedi."); });
+    deadline->start(10000);
+    pending_[id] = {download, std::move(reply), std::move(deadline)};
+    pending_[id].download.url = url;
+  } catch (const std::exception& e) {
+    reply(0, QString::fromUtf8(e.what()));
+  }
+}
+
+void Backend::applyPending(const DownloadInfo& info) {
+  if (info.state == State::Error) return reject(info.id, qs(errorText(info.error, info.httpStatus)));
+  if (info.finalPath.empty()) return;  // sunucu henüz yanıt vermedi
+
+  // Oturum tarayıcıdaki gibi değilse sunucu dosya yerine giriş sayfası gönderebilir.
+  const BrowserDownload& expected = pending_[info.id].download;
+  const auto isPage = [](const QString& mime) { return mime.startsWith("text/html", Qt::CaseInsensitive); };
+  const bool page = isPage(qs(info.mimeType)) && !isPage(expected.mimeType);
+  const bool otherSize = expected.size > 0 && info.size >= 0 && expected.size != info.size;
+  if (page || otherSize) return reject(info.id, "Sunucu Kepçe'ye başka bir dosya gönderdi.");
+
+  const BrowserReply reply = std::move(pending_[info.id].reply);
+  pending_.erase(info.id);
+  model_.apply(info);
+  emit browserDownloadStarted(qs(info.name));
+  reply(info.id, {});
+  if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
+  // Sınır aşıldıysa sıraya döner; devam edilemeyen dosya baştan başlayacağı için bırakılır.
+  const auto active = std::ranges::count(model_.all(), State::Downloading, &DownloadInfo::state);
+  if (info.state == State::Downloading && active > maxActive() && info.resumable) {
+    engine_->pause(info.id);
+    engine_->resume(info.id);
+  }
+  summaryTimer_.start();
+}
+
+void Backend::reject(qint64 id, const QString& reason) {
+  const auto it = pending_.find(id);
+  if (it == pending_.end()) return;
+  const BrowserReply reply = std::move(it->second.reply);
+  it->second.deadline.release()->deleteLater();  // kendi sinyalinin içinden çağrılmış olabilir
+  pending_.erase(it);
+  removed_.insert(id);
+  for (const DownloadInfo& i : engine_->list())
+    if (i.id == id && i.state == State::Finished) QFile::remove(qs(i.finalPath.string()));
+  engine_->remove(id, true);
+  reply(0, reason);
 }
 
 QString Backend::refreshUrl(qint64 id, const QString& text) {

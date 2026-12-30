@@ -3,8 +3,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QIcon>
-#include <QLocalServer>
-#include <QLocalSocket>
+#include <QJsonArray>
 #include <QMenu>
 #include <QMessageBox>
 #include <QQmlApplicationEngine>
@@ -12,25 +11,21 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
-#include <unistd.h>
 
 #include "backend.h"
+#include "ipc.h"
 
 namespace {
 
-QString socketName() { return "kepce-" + QString::number(::getuid()); }
-
 // Çalışan bir Kepçe varsa linkleri ona iletir ve true döner.
 bool handOver(const QStringList& urls) {
-  QLocalSocket socket;
-  socket.connectToServer(socketName());
-  if (!socket.waitForConnected(500)) return false;
-  // İlk satır: Wayland'da pencereyi öne getirme izni. Ötekiler: linkler.
-  socket.write((QStringList{qEnvironmentVariable("XDG_ACTIVATION_TOKEN")} + urls).join('\n').toUtf8());
-  socket.waitForBytesWritten(1000);
-  socket.disconnectFromServer();
-  if (socket.state() != QLocalSocket::UnconnectedState) socket.waitForDisconnected(1000);
-  return true;
+  // Belirteç, Wayland'da pencereyi öne getirme iznidir.
+  return !Ipc::send(Ipc::defaultName(),
+                    {{"type", "show"},
+                     {"token", qEnvironmentVariable("XDG_ACTIVATION_TOKEN")},
+                     {"urls", QJsonArray::fromStringList(urls)}},
+                    2000)
+              .isEmpty();
 }
 
 void showWindow(QQuickWindow* window) {
@@ -55,7 +50,8 @@ int main(int argc, char** argv) {
   app.setWindowIcon(icon);
   app.setQuitOnLastWindowClosed(false);
 
-  const QStringList urls = app.arguments().mid(1);
+  QStringList urls = app.arguments().mid(1);
+  const bool background = urls.removeAll("--background") > 0;  // tarayıcı köprüsü böyle açar
   if (handOver(urls)) return 0;
 
   const QString state = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kepce";
@@ -68,15 +64,14 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  // Veritabanı kilidini aldığımıza göre kalan soket eski bir çökmedendir.
-  QLocalServer::removeServer(socketName());
-  QLocalServer server;
-  server.setSocketOptions(QLocalServer::UserAccessOption);
-  server.listen(socketName());
+  // Veritabanı kilidini aldığımıza göre kalan soket eski bir çökmedendir; Ipc onu temizler.
+  Ipc ipc(*backend);
+  ipc.listen(Ipc::defaultName());
 
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("org.kde.desktop");
   qmlRegisterSingletonInstance("Kepce.Backend", 1, 0, "Backend", backend.get());
   auto qml = std::make_unique<QQmlApplicationEngine>();
+  if (background && QSystemTrayIcon::isSystemTrayAvailable()) qml->setInitialProperties({{"visible", false}});
   qml->loadFromModule("Kepce", "Main");
   if (qml->rootObjects().isEmpty()) return 1;
   auto* window = qobject_cast<QQuickWindow*>(qml->rootObjects().first());
@@ -133,17 +128,14 @@ int main(int argc, char** argv) {
                      "İndirmeler arka planda devam eder. Tamamen kapatmak için saatin yanındaki simgeye sağ tıkla, Çık'ı seç.", icon);
   });
 
-  QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
-    while (QLocalSocket* socket = server.nextPendingConnection()) {
-      QObject::connect(socket, &QLocalSocket::disconnected, &app, [window, socket] {
-        QStringList lines = QString::fromUtf8(socket->read(64 * 1024)).split('\n');
-        socket->deleteLater();
-        const QString token = lines.takeFirst();
-        if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
-        showWindow(window);
-        openLinks(window, lines);
-      });
-    }
+  QObject::connect(&ipc, &Ipc::showRequested, &app, [window](const QString& token, const QStringList& links) {
+    if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+    showWindow(window);
+    openLinks(window, links);
+  });
+  QObject::connect(backend.get(), &Backend::browserDownloadStarted, &tray, [&](const QString& name) {
+    notified = 0;
+    tray.showMessage("İndiriliyor", name, icon);
   });
 
   openLinks(window, urls);

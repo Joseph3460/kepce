@@ -39,7 +39,8 @@ class Engine {
   explicit Engine(EngineOptions options);  // veritabanı açılamazsa std::runtime_error
   ~Engine();                               // bağlantıları keser, son durumu kaydeder
 
-  int64_t add(DownloadRequest request);
+  // skipQueue: aynı anda inen dosya sınırını beklemeden başlar (tarayıcı yanıt beklerken).
+  int64_t add(DownloadRequest request, bool skipQueue = false);
   void pause(int64_t id);
   void resume(int64_t id);
   void resumeInterrupted();  // önceki açılıştan yarım kalanlar

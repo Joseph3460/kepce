@@ -1,9 +1,12 @@
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControls2 Network DBus Svg)
 set(CMAKE_AUTOMOC ON)
 
-add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h)
+add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h ipc.cpp ipc.h)
 target_include_directories(kepce-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(kepce-ui PUBLIC kepce-core Qt6::Core Qt6::Gui Qt6::DBus)
+target_link_libraries(kepce-ui PUBLIC kepce-core Qt6::Core Qt6::Gui Qt6::DBus Qt6::Network)
+
+add_executable(kepce-host host.cpp)
+target_link_libraries(kepce-host PRIVATE kepce-ui)
 
 qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
@@ -21,7 +24,7 @@ target_link_libraries(kepce PRIVATE kepce-ui Qt6::Widgets Qt6::Qml Qt6::Quick Qt
 target_compile_definitions(kepce PRIVATE KEPCE_VERSION="${PROJECT_VERSION}")
 
 include(GNUInstallDirs)
-install(TARGETS kepce)
+install(TARGETS kepce kepce-host)
 install(FILES io.github.joseph3460.Kepce.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES kepce.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.joseph3460.Kepce.svg)
