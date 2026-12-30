@@ -32,3 +32,19 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/extension/dist/chrome DESTINATION ${CMAK
 install(FILES io.github.joseph3460.Kepce.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES kepce.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
         RENAME io.github.joseph3460.Kepce.svg)
+
+# Kullanıcı klasörüne kurulumda eski simge önbelleği yeni simgeyi gizler; paketlerde bunu pacman yapar.
+install(CODE [[
+  if(NOT DEFINED ENV{DESTDIR})
+    set(theme "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor")
+    find_program(UPDATE_ICONS NAMES gtk-update-icon-cache gtk4-update-icon-cache)
+    if(UPDATE_ICONS AND EXISTS "${theme}/icon-theme.cache")
+      execute_process(COMMAND ${UPDATE_ICONS} --force --ignore-theme-index --quiet "${theme}")
+    endif()
+    file(TOUCH_NOCREATE "${theme}")
+    find_program(BUILD_SYCOCA kbuildsycoca6)
+    if(BUILD_SYCOCA)
+      execute_process(COMMAND ${BUILD_SYCOCA} OUTPUT_QUIET ERROR_QUIET)
+    endif()
+  endif()
+]])

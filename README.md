@@ -1,8 +1,10 @@
+<img src="app/kepce.svg" width="96" alt="">
+
 # Kepçe
 
 Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla indirir, kesilen indirmeyi kaldığı yerden sürdürür.
 
-![Kepçe penceresi](docs/rapor/asamalar/02-arayuz/3-liste.png)
+![Kepçe penceresi](docs/rapor/asamalar/05-zamanlama/liste.png)
 
 > **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki simge `yt-dlp` ile indirir. İndirmeler belirli bir saate veya günlük bir saat aralığına bırakılabilir.
 
@@ -53,3 +55,7 @@ Parçalı indirme, sunucu bağlantı başına hızı sınırladığında işe ya
 tests/run_all.sh
 tests/virtual_desktop.sh "python3 tests/e2e_browser.py build zen-browser"   # gerçek tarayıcıda
 ```
+
+## Lisans
+
+[GPL-3.0](LICENSE) veya sonrası.
