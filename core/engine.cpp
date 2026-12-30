@@ -13,6 +13,7 @@
 #include "filename.h"
 #include "http_headers.h"
 #include "part_file.h"
+#include "rate_limiter.h"
 #include "segments.h"
 #include "store.h"
 #include "worker.h"
@@ -25,6 +26,7 @@ using namespace std::chrono_literals;
 
 constexpr auto kPublishInterval = 500ms;
 constexpr auto kSaveInterval = 1s;
+constexpr auto kThrottleInterval = 50ms;
 constexpr int kMaxConnections = 32;
 
 struct Task;
@@ -32,6 +34,8 @@ struct Task;
 // Tek bir HTTP isteği. Yalnızca ağ iş parçacığında kullanılır.
 struct Connection {
   Task* task = nullptr;
+  RateLimiter* limiter = nullptr;
+  std::optional<Clock::time_point> throttledAt;  // hız sınırı yüzünden bekliyor
   CURL* easy = nullptr;
   curl_slist* headerList = nullptr;
   char errorBuffer[CURL_ERROR_SIZE] = {};
@@ -102,7 +106,9 @@ struct Engine::Impl {
   std::map<int64_t, DownloadInfo> infos;
 
   std::map<int64_t, std::unique_ptr<Task>> tasks;  // yalnızca ağ iş parçacığı
+  RateLimiter limiter;                             // yalnızca ağ iş parçacığı
   Clock::time_point lastPublish = Clock::now();
+  Clock::time_point lastThrottle{};
   std::atomic<bool> stop = false;
   std::unique_ptr<Worker> worker;  // disk eşitleme ve veritabanı
   std::thread network;
@@ -202,6 +208,10 @@ struct Engine::Impl {
 
   // Süren bir iş varsa true.
   bool tick(Clock::time_point now) {
+    if (now - lastThrottle >= kThrottleInterval) {
+      lastThrottle = now;
+      wakeThrottled();
+    }
     const double elapsed = std::chrono::duration<double>(now - lastPublish).count();
     const bool publishNow = now - lastPublish >= kPublishInterval;
     if (publishNow) lastPublish = now;
@@ -221,6 +231,16 @@ struct Engine::Impl {
       }
     }
     return busy;
+  }
+
+  // En uzun bekleyen önce uyanır; yoksa hep aynı bağlantılar hak alır, ötekiler aç kalır.
+  void wakeThrottled() {
+    std::vector<Connection*> waiting;
+    for (auto& [id, t] : tasks)
+      for (auto& c : t->connections)
+        if (c->throttledAt) waiting.push_back(c.get());
+    std::ranges::sort(waiting, {}, [](const Connection* c) { return *c->throttledAt; });
+    for (Connection* c : waiting) curl_easy_pause(c->easy, CURLPAUSE_CONT);
   }
 
   // Görevin gereken bağlantılarını açar.
@@ -248,6 +268,7 @@ struct Engine::Impl {
     auto owned = std::make_unique<Connection>();
     Connection& c = *owned;
     c.task = &t;
+    c.limiter = &limiter;
     c.segment = segment;
     c.easy = curl_easy_init();
     if (!c.easy) return fail(t, ErrorCode::Network);
@@ -337,6 +358,12 @@ struct Engine::Impl {
     try {
       if (!c.checked) check(c);
       if (c.verdict != ErrorCode::None || c.segmentDone) return abort;
+      const auto now = Clock::now();
+      if (!c.limiter->allow(static_cast<int64_t>(n), now)) {
+        if (!c.throttledAt) c.throttledAt = now;
+        return CURL_WRITEFUNC_PAUSE;
+      }
+      c.throttledAt.reset();
       SegmentMap& map = *c.task->map;
       const Segment s = map.at(c.segment);
       const int64_t accepted = std::min<int64_t>(static_cast<int64_t>(n), s.end - s.pos);
@@ -733,6 +760,10 @@ void Engine::refreshUrl(int64_t id, std::string url) {
 
 void Engine::remove(int64_t id, bool deletePart) {
   impl_->post([impl = impl_.get(), id, deletePart] { impl->remove(id, deletePart); });
+}
+
+void Engine::setRateLimit(int64_t bytesPerSec) {
+  impl_->post([impl = impl_.get(), bytesPerSec] { impl->limiter.setLimit(bytesPerSec); });
 }
 
 std::vector<DownloadInfo> Engine::list() const {
