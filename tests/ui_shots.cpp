@@ -85,6 +85,11 @@ int main(int argc, char** argv) {
     if (!best) return check(false, text);
     QTest::mouseClick(window, Qt::LeftButton, {}, best->mapToScene({best->width() / 2, best->height() / 2}).toPoint());
   };
+  backend.stopWatchingActivity();
+  backend.setActivity(ActivityWatcher::Game);
+  shot("13-akilli-hiz");
+  click("Yine de hızlı indir");
+  check(QTest::qWaitFor([&] { return backend.slowReason().isEmpty(); }, 2000), "Yine de hızlı indir düğmesi");
   dialog("openAddDialog", url("size=419430400&rate=2000000&n=9"));
   QTest::qWait(400);
   QTest::keyClick(window, Qt::Key_Return);

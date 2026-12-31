@@ -68,7 +68,36 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    footer: QQC2.ToolBar {
+    footer: ColumnLayout {
+        spacing: 0
+
+        // Yalnızca yavaşlatıldığında görünür.
+        QQC2.ToolBar {
+            Layout.fillWidth: true
+            visible: Backend.slowReason !== "" && Backend.counts.active > 0
+            position: QQC2.ToolBar.Footer
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.Icon {
+                    source: "speedometer"
+                    fallback: "clock"
+                    implicitWidth: Kirigami.Units.iconSizes.small
+                    implicitHeight: Kirigami.Units.iconSizes.small
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: Backend.slowReason + ", indirmeler yavaşlatıldı. Bitince hızlanacak."
+                }
+                QQC2.ToolButton {
+                    text: "Yine de hızlı indir"
+                    onClicked: Backend.ignoreActivity()
+                }
+            }
+        }
+
+        QQC2.ToolBar {
+        Layout.fillWidth: true
         position: QQC2.ToolBar.Footer
         contentItem: RowLayout {
             spacing: Kirigami.Units.largeSpacing
@@ -114,6 +143,7 @@ Kirigami.ApplicationWindow {
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: Backend.clearFinished()
             }
+        }
         }
     }
 

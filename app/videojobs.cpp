@@ -444,7 +444,8 @@ void VideoJobs::setRateLimit(qint64 bytesPerSecPerJob) {
   if (rateLimit_ == bytesPerSecPerJob) return;
   rateLimit_ = bytesPerSecPerJob;
   for (auto& [id, job] : jobs_) {
-    if (!job.process) continue;
+    // Bölümü ffmpeg indirir ve sınırı uygulamaz; yeniden başlatmak yalnızca ineni boşa götürür.
+    if (!job.process || job.request.isClip()) continue;
     stop(job);
     launch(job);
   }

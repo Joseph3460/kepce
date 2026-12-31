@@ -12,6 +12,7 @@
 #include <set>
 
 #include "downloadmodel.h"
+#include "activity.h"
 #include "videojobs.h"
 
 // Arayüzün konuştuğu tek nesne. Yalnızca arayüz iş parçacığında kullanılır.
@@ -37,6 +38,10 @@ class Backend : public QObject {
   Q_PROPERTY(QString windowStart READ windowStart NOTIFY settingsChanged)
   Q_PROPERTY(QString windowEnd READ windowEnd NOTIFY settingsChanged)
   Q_PROPERTY(QString windowText READ windowText NOTIFY settingsChanged)
+  // Oyun veya görüşme sırasında yavaşlama. slowReason: yavaşlatılmışsa nedeni, yoksa boş.
+  Q_PROPERTY(bool smartSpeed READ smartSpeed WRITE setSmartSpeed NOTIFY settingsChanged)
+  Q_PROPERTY(qint64 slowLimit READ slowLimit WRITE setSlowLimit NOTIFY settingsChanged)
+  Q_PROPERTY(QString slowReason READ slowReason NOTIFY slowChanged)
   Q_PROPERTY(qint64 rateLimit READ rateLimit WRITE setRateLimit NOTIFY settingsChanged)
 
  public:
@@ -58,6 +63,15 @@ class Backend : public QObject {
   int connections() const;
   void setConnections(int count);
   qint64 rateLimit() const;
+  bool smartSpeed() const;
+  void setSmartSpeed(bool on);
+  qint64 slowLimit() const;
+  void setSlowLimit(qint64 bytesPerSec);
+  QString slowReason() const;
+  qint64 effectiveRateLimit() const;  // 0: sınırsız
+  Q_INVOKABLE void ignoreActivity();  // bu oyun/görüşme bitene kadar yavaşlama
+  void setActivity(ActivityWatcher::Activity activity);
+  void stopWatchingActivity() { watcher_.reset(); }  // testler için
   void setRateLimit(qint64 bytesPerSec);
 
   using BrowserReply = std::function<void(qint64 id, const QString& error)>;
@@ -106,6 +120,7 @@ class Backend : public QObject {
   void browserDownloadStarted(const QString& name);
   void summaryChanged();
   void settingsChanged();
+  void slowChanged();
   void downloadFinished(qint64 id, const QString& name);
   void downloadFailed(qint64 id, const QString& name, const QString& reason);
 
@@ -121,6 +136,9 @@ class Backend : public QObject {
   std::filesystem::path folderFor(const std::string& name, const std::string& mimeType) const;  // her iş parçacığından
   void loadFolderSettings();
   void shareRateLimit();
+  bool slowed() const;
+  void applySpeed();
+  void watchIfNeeded();
   bool mayRunNow() const;  // indirme saatleri kapalı veya şu an içindeyiz
   void hold(qint64 id);
   void start(qint64 id);  // zamanlayıcı adına
@@ -135,6 +153,10 @@ class Backend : public QObject {
   std::set<qint64> removed_;
   std::map<qint64, Pending> pending_;  // tarayıcının yanıtını beklediği indirmeler
   QTimer summaryTimer_, scheduleTimer_;
+  std::unique_ptr<ActivityWatcher> watcher_;
+  ActivityWatcher::Activity activity_ = ActivityWatcher::None;
+  int quietChecks_ = 0;           // art arda "bir şey yok" sayısı
+  bool activityIgnored_ = false;
   Clock clock_;
   QString timesPath_;
   std::map<qint64, QDateTime> times_;  // dosyaya özel başlama zamanları

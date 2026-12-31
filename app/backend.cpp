@@ -72,6 +72,10 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   engine_->resumeInterrupted();
   videos_->start();
   connect(&scheduleTimer_, &QTimer::timeout, this, &Backend::checkSchedule);
+  watcher_ = std::make_unique<ActivityWatcher>();
+  connect(watcher_.get(), &ActivityWatcher::checked, this, &Backend::setActivity);
+  connect(this, &Backend::summaryChanged, this, &Backend::watchIfNeeded);
+  watchIfNeeded();
   scheduleTimer_.start(15000);  // kısa aralık: uykudan uyanınca kaçan zaman hemen yakalansın
 }
 
@@ -166,14 +170,64 @@ void Backend::setConnections(int count) {
 qint64 Backend::rateLimit() const { return std::max<qint64>(0, settings_.value("hizSiniri", 0).toLongLong()); }
 void Backend::setRateLimit(qint64 bytesPerSec) {
   settings_.setValue("hizSiniri", bytesPerSec);
+  applySpeed();
+}
+
+bool Backend::smartSpeed() const { return settings_.value("akilliHiz/acik", true).toBool(); }
+void Backend::setSmartSpeed(bool on) {
+  settings_.setValue("akilliHiz/acik", on);
+  watchIfNeeded();
+  applySpeed();
+}
+qint64 Backend::slowLimit() const { return std::max<qint64>(65536, settings_.value("akilliHiz/hiz", 1048576).toLongLong()); }
+void Backend::setSlowLimit(qint64 bytesPerSec) {
+  settings_.setValue("akilliHiz/hiz", bytesPerSec);
+  applySpeed();
+}
+
+bool Backend::slowed() const {
+  return smartSpeed() && activity_ != ActivityWatcher::None && !activityIgnored_ && (rateLimit() == 0 || rateLimit() > slowLimit());
+}
+qint64 Backend::effectiveRateLimit() const { return slowed() ? slowLimit() : rateLimit(); }
+QString Backend::slowReason() const {
+  if (!slowed()) return {};
+  return activity_ == ActivityWatcher::Game ? "Oyun açık" : "Görüşme sürüyor";
+}
+
+void Backend::applySpeed() {
   shareRateLimit();
   emit settingsChanged();
+  emit slowChanged();
+}
+
+void Backend::ignoreActivity() {
+  activityIgnored_ = true;
+  applySpeed();
+}
+
+void Backend::setActivity(ActivityWatcher::Activity activity) {
+  if (activity == ActivityWatcher::None) {
+    // Üç yoklama (~9 sn) sessizlik: görüşmede mikrofon kısa süre kapanınca hız gidip gelmesin.
+    if (activity_ == ActivityWatcher::None || ++quietChecks_ < 3) return;
+    activityIgnored_ = false;
+  }
+  quietChecks_ = 0;
+  if (activity == activity_) return;
+  activity_ = activity;
+  applySpeed();
+}
+
+// İnen bir şey yokken bilgisayar yoklanmaz.
+void Backend::watchIfNeeded() {
+  if (!watcher_) return;
+  const bool downloading = std::ranges::any_of(model_.all(), [](const DownloadInfo& i) { return i.state == State::Downloading; });
+  watcher_->setActive(smartSpeed() && downloading);
 }
 
 // Sınır, süren videolar ile öteki indirmeler arasında bölüşülür. Videonun payını değiştirmek
 // yt-dlp'yi yeniden başlatır; bu yüzden yalnızca video sayısı veya sınır değişince hesaplanır.
 void Backend::shareRateLimit() {
-  const qint64 limit = rateLimit();
+  const qint64 limit = effectiveRateLimit();
   const int videos = videos_->running();
   const bool files = std::ranges::any_of(model_.all(), [](const DownloadInfo& i) { return !i.video && i.state == State::Downloading; });
   engine_->setRateLimit(limit ? std::max<qint64>(1, limit / (videos + 1)) : 0);

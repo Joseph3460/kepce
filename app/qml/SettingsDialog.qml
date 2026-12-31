@@ -41,6 +41,21 @@ Kirigami.Dialog {
             onValueModified: Backend.maxActive = value
         }
 
+        QQC2.CheckBox {
+            Kirigami.FormData.label: "Akıllı hız:"
+            text: "Oyun oynarken ve görüşmede yavaşla"
+            checked: Backend.smartSpeed
+            onToggled: Backend.smartSpeed = checked
+        }
+        QQC2.ComboBox {
+            readonly property var steps: [262144, 524288, 1048576, 2097152, 5242880]
+            Kirigami.FormData.label: "Yavaşlayınca hız:"
+            enabled: Backend.smartSpeed
+            model: ["256 KB/sn", "512 KB/sn", "1 MB/sn", "2 MB/sn", "5 MB/sn"]
+            currentIndex: Math.max(0, steps.indexOf(Number(Backend.slowLimit)))
+            onActivated: index => Backend.slowLimit = steps[index]
+        }
+
         QQC2.Button {
             Kirigami.FormData.label: "Tarayıcı eklentisi:"
             text: "Klasörünü aç"
