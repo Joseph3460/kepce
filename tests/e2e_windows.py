@@ -73,6 +73,13 @@ try:
     wait(lambda: False, 1)
     click(580, 62)
     check(wait(lambda: list(kepce_dir.glob("*.mp4")), 60), "video simgesi yt-dlp ile indirdi")
+    if not list(kepce_dir.glob("*.mp4")):
+        for f in Path(os.environ["LOCALAPPDATA"]).glob("**/kepce/videolar.json"):
+            print(f, f.read_text(encoding="utf-8"))
+        for f in kepce_dir.glob(".kepce-video-*/*"):
+            print(" ", f, f.stat().st_size)
+        print(subprocess.run(["powershell", "-c", "Get-CimInstance Win32_Process | ? Name -match 'yt-dlp|ffmpeg|kepce|ffprobe' | % { $_.ProcessId, $_.ParentProcessId, $_.CommandLine -join ' | ' }"],
+                             capture_output=True, text=True).stdout)
     print("  inenler:", sorted(p.name for p in kepce_dir.iterdir()))
 finally:
     firefox.terminate()
