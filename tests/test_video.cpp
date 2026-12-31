@@ -29,7 +29,7 @@ class TestVideo : public QObject {
  private slots:
   void init() {
     tmp_ = std::make_unique<QTemporaryDir>();
-    qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
+    qputenv("KEPCE_YTDLP", FAKE_YTDLP);
     qputenv("FAKE_LOG", tmp_->filePath("log").toUtf8());
     open();
   }

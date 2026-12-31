@@ -49,7 +49,7 @@ class TestWatch : public QObject {
     player.close();
     player.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     qputenv("KEPCE_PLAYER", path("oynatici").toUtf8());
-    qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
+    qputenv("KEPCE_YTDLP", FAKE_YTDLP);
     qputenv("FAKE_LOG", path("log").toUtf8());
     b_ = std::make_unique<Backend>(path("k.db"), path("k.conf"));
     b_->setDownloadFolder(path("in"));

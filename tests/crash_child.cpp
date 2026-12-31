@@ -1,5 +1,6 @@
 // Test tarafından SIGKILL ile öldürülen küçük indirici: crash_child VERITABANI KLASOR URL
-#include <unistd.h>
+#include <chrono>
+#include <thread>
 
 #include "engine.h"
 
@@ -11,5 +12,5 @@ int main(int, char** argv) {
   r.dir = argv[2];
   r.url = argv[3];
   engine.add(r);
-  while (true) ::pause();
+  while (true) std::this_thread::sleep_for(std::chrono::seconds(1));
 }

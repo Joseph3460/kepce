@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
   shot("19-aylik-ozet");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
-  qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
+  qputenv("KEPCE_YTDLP", FAKE_YTDLP);
   qputenv("FAKE_LOG", tmp.filePath("log").toUtf8());
   dialog("openAddDialog", "https://www.youtube.com/watch?v=a&list=PL1");
   QTest::qWait(400);

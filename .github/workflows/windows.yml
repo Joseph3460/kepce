@@ -25,13 +25,15 @@ jobs:
           pacboy: >-
             gcc:p cmake:p ninja:p pkgconf:p curl:p sqlite3:p python:p
             qt6-base:p qt6-declarative:p qt6-svg:p
-            kirigami:p prison:p qqc2-desktop-style:p breeze-icons:p
+            kirigami:p prison:p qqc2-desktop-style:p breeze-icons:p ffmpeg:p nodejs:p
       - name: Derle
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build -- -k 0
       - name: Test
         if: always()
+        env:
+          PYTHONUTF8: 1
         run: ctest --test-dir build --output-on-failure -j 4 --timeout 60
       - name: Kur
         run: cmake --install build --prefix kurulum

@@ -29,7 +29,7 @@ class TestHistory : public QObject {
     tmp_ = std::make_unique<QTemporaryDir>();
     server_ = std::make_unique<TestServer>();
     now_ = QDateTime(QDate(2026, 12, 12), QTime(20, 0));
-    qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
+    qputenv("KEPCE_YTDLP", FAKE_YTDLP);
     qputenv("FAKE_LOG", tmp_->filePath("log").toUtf8());
     open();
   }

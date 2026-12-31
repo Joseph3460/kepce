@@ -1,6 +1,7 @@
 #include "childprocess.h"
 
 #ifdef _WIN32
+#include <QVariant>
 #include <windows.h>
 
 namespace {

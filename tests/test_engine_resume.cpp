@@ -1,5 +1,3 @@
-#include <unistd.h>
-
 #include "engine_fixture.h"
 #include "store.h"
 using namespace kepce;
@@ -144,7 +142,7 @@ class TestEngineResume : public QObject {
     TestServer s;
     EngineBox b;
     const auto id = pausedHalfway(b, s.url(kSlow));
-    QVERIFY(::truncate(part(b).c_str(), 1000) == 0);
+    fs::resize_file(part(b), 1000);
     b.engine->resume(id);
     QVERIFY(b.reaches(id, State::Error));
     QCOMPARE(b.info(id).error, ErrorCode::FileError);
