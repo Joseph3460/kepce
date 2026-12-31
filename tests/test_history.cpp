@@ -129,7 +129,7 @@ class TestHistory : public QObject {
 
   void folderRules() {
     const QString dir = tmp_->filePath("Özel");
-    QCOMPARE(b_->setFolderRule("https://www.Ornek.com/sayfa", "file://" + dir), QString());
+    QCOMPARE(b_->setFolderRule("https://www.Ornek.com/sayfa", QUrl::fromLocalFile(dir).toString()), QString());
     QCOMPARE(b_->folderRules().size(), 1);
     QCOMPARE(b_->suggestedFolder("a.mp4", "https://dl.ornek.com/a.mp4"), dir);
     QVERIFY(b_->suggestedFolder("a.mp4", "https://kotuornek.com/a.mp4").endsWith("in/Video"));

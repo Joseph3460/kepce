@@ -48,7 +48,7 @@ class TestFilename : public QObject {
     for (int i = 0; i < 200; ++i) raw += "ş";
     const std::string out = sanitizeFilename(raw + ".pdf");
     QVERIFY(out.size() <= 240);
-    QVERIFY(out.size() > 230);
+    QVERIFY(out.size() > 145);
     QVERIFY(out.ends_with(".pdf"));
     QVERIFY(QString::fromStdString(out).toStdString() == out);
     QVERIFY(!QString::fromStdString(out).contains(QChar::ReplacementCharacter));

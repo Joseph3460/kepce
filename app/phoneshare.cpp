@@ -221,6 +221,9 @@ void PhoneShare::pump(QTcpSocket* s) {
 // --- KDE Connect ---
 
 void PhoneShare::findDevices() {
+#ifdef _WIN32
+  return;  // Qt burada oturum veri yolu bulamayınca kendisi bir dbus-daemon başlatır; yalnızca QR sunulur
+#endif
   const auto bus = QDBusConnection::sessionBus();
   const QString service = kdeConnect();
   if (!bus.isConnected() || !bus.interface()->isServiceRegistered(service)) return;  // çalışmıyorsa başlatmayız

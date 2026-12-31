@@ -8,7 +8,7 @@ args = sys.argv[1:]
 url = args[-1]
 assert args[-2] == "--", "adres '--' ardından gelmeli"
 work = os.path.dirname(args[args.index("-o") + 1]) if "-o" in args else ""
-with open(os.environ["FAKE_LOG"], "a") as f:
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8", newline="\n") as f:
     f.write("\t".join(args) + "\n")
 
 

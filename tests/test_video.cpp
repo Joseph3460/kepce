@@ -180,6 +180,7 @@ class TestVideo : public QObject {
 #endif
     QVERIFY(f.open(QIODevice::ReadOnly));
     QCOMPARE(f.readAll(), "# Netscape HTTP Cookie File\nsite.test\tFALSE\t/\tFALSE\t0\to\tgizli\n");
+    f.close();
     QTRY_COMPARE(state(), "active");
     b_->remove(id(), false);
     QCOMPARE(QDir(tmp_->path()).entryList({"cerez-*"}).size(), 0);

@@ -1,5 +1,6 @@
 #include "text.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace kepce {
@@ -10,7 +11,10 @@ std::string sizeText(double bytes) {
   while (bytes >= 1024 && u < 4) bytes /= 1024, ++u;
   char text[32];
   std::snprintf(text, sizeof text, u && bytes < 10 ? "%.1f %s" : "%.0f %s", bytes, units[u]);
-  return text;
+  // Arayüz Türkçe; ondalık ayırıcı sistemin diline göre değişmesin.
+  std::string out = text;
+  std::ranges::replace(out, '.', ',');
+  return out;
 }
 
 std::string timeText(int64_t s) {

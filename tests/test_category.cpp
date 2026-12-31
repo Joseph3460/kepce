@@ -27,7 +27,7 @@ class TestCategory : public QObject {
   }
   void texts() {
     QCOMPARE(sizeText(512), std::string("512 B"));
-    QCOMPARE(sizeText(1536), std::string("1.5 KB"));
+    QCOMPARE(sizeText(1536), std::string("1,5 KB"));
     QCOMPARE(sizeText(30.0 * (1 << 20)), std::string("30 MB"));
     QCOMPARE(timeText(72), std::string("1 dk 12 sn"));
     QCOMPARE(timeText(3700), std::string("1 sa 1 dk"));

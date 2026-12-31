@@ -193,8 +193,8 @@ class TestEngineResume : public QObject {
     TestServer s;
     EngineBox b;
     b.engine.reset();
-    b.start(std::chrono::milliseconds(400));
-    // Sunucu kapanan bağlantıyı ancak sonraki yazışta (~0,25 sn) fark eder.
+    b.start(std::chrono::milliseconds(800));
+    // Sunucu kapanan bağlantıyı ancak sonraki yazışlarda (~0,25-0,5 sn) fark eder.
     const auto id = b.add(s.url("size=1000000&seed=6&max_conn=1&over_status=403&lag=0.25"));
     QVERIFY(b.until([&] { return b.info(id).downloaded > 200000; }));
     b.engine->pause(id);

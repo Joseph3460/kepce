@@ -48,10 +48,22 @@ jobs:
             echo "AYRINTI $t"
             (cd build/tests && timeout 60 ./${t%%.*}.exe $slot -o ayrinti.txt,txt; grep -vE '^(PASS|Config|\*\*\*|Totals)' ayrinti.txt | head -40) || true
           done
-      - name: Kur
-        run: cmake --install build --prefix kurulum
+      - name: Paketle
+        if: ${{ !cancelled() }}
+        run: sh paket/windows.sh build kepce-windows
+      - name: Paketi dene (geliştirme araçları olmadan)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./paket/windows-dene.ps1 kepce-windows build/tests/ui_shots.exe
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: goruntuler
+          path: goruntuler
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: kepce-windows
-          path: kurulum
+          path: kepce-windows
           retention-days: 7

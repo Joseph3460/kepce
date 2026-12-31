@@ -82,7 +82,7 @@ class TestPhone : public QObject {
     QVERIFY(page.contains((root_ + "/dosya").toUtf8()));
     QCOMPARE(share_->status(), QString("waiting"));
     const QByteArray reply = get(root_ + "/dosya");
-    QVERIFY(reply.contains("filename*=UTF-8''Tatil%20%26%20%3C%C5%9F%3E.mp4"));
+    QVERIFY(reply.contains("filename*=UTF-8''" + QUrl::toPercentEncoding(kName) + "\r\n"));
     QVERIFY(reply.contains("Content-Type: video/mp4"));
     QVERIFY(body(reply) == data_);
     QCOMPARE(share_->status(), QString("done"));
@@ -161,6 +161,9 @@ class TestPhone : public QObject {
     QCOMPARE(share_->url(), QString());
   }
   void sendsThroughKdeConnect() {
+#ifdef _WIN32
+    QSKIP("Windows'ta yalnızca QR var");
+#endif
     auto bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) QSKIP("oturum veri yolu yok");
     FakePhone phone;

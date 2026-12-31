@@ -810,11 +810,12 @@ void Backend::openFolder(qint64 id) {
     explorer.setProgram("explorer.exe");
     explorer.setNativeArguments("/select,\"" + QDir::toNativeSeparators(path) + "\"");
     if (explorer.startDetached()) return;
-#endif
+#else
     auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
                                                "org.freedesktop.FileManager1", "ShowItems");
     call << QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)} << QString();
     if (QDBusConnection::sessionBus().send(call)) return;
+#endif
   }
   QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).path()));
 }
@@ -835,5 +836,5 @@ QString Backend::suggestedName(const QString& url) const {
 }
 
 QString Backend::suggestedFolder(const QString& name, const QString& url) const {
-  return qs(folderFor(name.toStdString(), "", {cleanUrl(url).toStdString()}).string());
+  return QDir::fromNativeSeparators(qs(folderFor(name.toStdString(), "", {cleanUrl(url).toStdString()}).string()));
 }
