@@ -23,6 +23,7 @@ jobs:
           Start-Process (Get-Item k/*.exe) "/S" -Wait
           $bin = "$env:LOCALAPPDATA\Programs\Kepce\bin"
           foreach ($i in 1, 2) { Measure-Command { & "$bin\yt-dlp.exe" --version | Out-Host } | % { "yt-dlp açılış: $($_.TotalSeconds) sn" } }
+          Start-Process "$bin\kepce.exe" "--background"; Start-Sleep 5; Get-Process kepce | Stop-Process -Force; Start-Sleep 1
           $p = Start-Process python "-u tests/e2e_windows.py `"$bin`"" -PassThru -NoNewWindow -RedirectStandardOutput o.log -RedirectStandardError e.log
           [void]$p.Handle
           if (-not $p.WaitForExit(200000)) { $p.Kill(); "zaman aşımı" }
