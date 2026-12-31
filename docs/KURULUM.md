@@ -3,7 +3,7 @@
 | İşletim sistemi | Durum |
 |---|---|
 | [Linux](#linux) | Çalışıyor |
-| [Windows](#windows) | Henüz yok |
+| [Windows](#windows) | Deneme sürümü |
 | [macOS](#macos) | Henüz yok |
 
 ## Linux
@@ -78,10 +78,23 @@ xargs -d '\n' rm -f < build/install_manifest.txt
 
 ## Windows
 
-Kepçe şu an Windows'ta çalışmaz ve derlenmez. Dosya yazma, video işlemlerini yönetme, tarayıcıya bağlanma, oyun algılama ve bilgisayarı kapatma bölümleri Linux'a özgü yazıldı; bunların Windows karşılıkları gerekiyor.
+Windows 10 (1809) veya 11, 64 bit. **Deneme sürümüdür.**
+
+1. `Kepce-…-kurulum.exe` dosyasını aç. Yönetici izni istemez.
+2. Windows "bilinmeyen yayımcı" uyarısı verirse, dosyayı bu depodan aldığından eminsen **Ek bilgi → Yine de çalıştır** de. Kurulum programı henüz imzalı değil.
+3. Kepçe'yi Başlat menüsünden aç, sonra [tarayıcı eklentisini kur](REHBER.md#tarayıcı-eklentisi).
+
+`yt-dlp` ve `ffmpeg` kurulumun içinde gelir. YouTube için ayrıca [Node.js](https://nodejs.org) kurman gerekebilir.
+
+- **Güncelleme:** Kepçe'den çık, yeni kurulum dosyasını aç.
+- **Kaldırma:** Ayarlar → Uygulamalar → Kepçe. İndirdiklerin, ayarların ve geçmişin kalır.
+
+Linux'tan farkları: telefona gönderme yalnızca QR kodla çalışır. Oyun algılama yalnızca tam ekran oyunları görür. `.gz`, `.xz`, `.bz2` ve `.zst` dosyaları kendi içinden denetlenemez.
+
+Kaynaktan derlemek için MSYS2 UCRT64 gerekir; adımlar [`.github/workflows/windows.yml`](../.github/workflows/windows.yml) içindedir.
 
 ## macOS
 
-macOS'ta da çalışmaz ve derlenmez; aynı bölümlerin macOS karşılıkları gerekiyor.
+Kepçe şu an macOS'ta çalışmaz ve derlenmez; sisteme özgü bölümlerin macOS karşılıkları gerekiyor.
 
-Windows veya macOS desteği eklenince kurulum adımları burada yer alacak.
+macOS desteği eklenince kurulum adımları burada yer alacak.

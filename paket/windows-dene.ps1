@@ -55,8 +55,12 @@ Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
 # Gerçek Firefox: eklenti -> köprü -> Kepçe -> yt-dlp
 $python = "$env:RUNNER_TEMP\msys64\ucrt64\bin"
 $eski = $env:PATH; $env:PATH += ";$python"; $env:PYTHONUTF8 = "1"
-& "$python/python3.exe" tests/e2e_windows.py $bin
-if ($LASTEXITCODE -ne 0) { $hata++ }
+$p = Start-Process "$python/python3.exe" "-u tests/e2e_windows.py `"$bin`"" -PassThru -NoNewWindow -RedirectStandardOutput e2e-o.log -RedirectStandardError e2e-e.log
+[void]$p.Handle
+if (-not $p.WaitForExit(200000)) { $p.Kill(); Write-Output "Firefox denemesi zaman aşımı" }
+Get-Content e2e-o.log, e2e-e.log | Select-Object -Last 40
+if ($p.ExitCode -ne 0) { $hata++ }
+Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # Bütün pencerelerin görüntüsü ve gerçek tıklamalar
 Copy-Item $Shots $bin

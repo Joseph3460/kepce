@@ -2,7 +2,7 @@
 
 # Kepçe
 
-Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla indirir, kesilen indirmeyi kaldığı yerden sürdürür.
+Linux ve Windows için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla indirir, kesilen indirmeyi kaldığı yerden sürdürür.
 
 ![Kepçe penceresi](docs/rapor/asamalar/05-zamanlama/liste.png)
 
@@ -14,9 +14,9 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 | Linux | Windows | macOS |
 |---|---|---|
-| Çalışıyor | Henüz yok | Henüz yok |
+| Çalışıyor | Deneme sürümü | Henüz yok |
 
-Arch, Fedora, Debian ve Ubuntu için adım adım: **[Kurulum](docs/KURULUM.md)**. Gerekenler kuruluysa:
+Arch, Fedora, Debian, Ubuntu ve Windows için adım adım: **[Kurulum](docs/KURULUM.md)**. Linux'ta gerekenler kuruluysa:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
