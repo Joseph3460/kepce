@@ -17,6 +17,7 @@ QQC2.ItemDelegate {
     required property string iconName
     required property string url
     required property bool isVideo
+    required property bool watchable
 
     signal removeRequested(var id, string name, string status)
     signal refreshRequested(var id, string name)
@@ -145,6 +146,12 @@ QQC2.ItemDelegate {
                 else if (item.fix === "restart") Backend.restart(item.downloadId);
                 else Backend.resume(item.downloadId);
             }
+        }
+        IconButton {
+            visible: item.watchable
+            text: "İnerken aç"
+            icon.name: "view-visible"
+            onClicked: item.message(Backend.watch(item.downloadId))
         }
         IconButton {
             visible: item.running

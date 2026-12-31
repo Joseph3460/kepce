@@ -69,6 +69,13 @@ int DownloadModel::rowCount(const QModelIndex& parent) const {
   return parent.isValid() ? 0 : static_cast<int>(rows_.size());
 }
 
+bool DownloadModel::isWatchable(const DownloadInfo& i) {
+  if (i.state != State::Downloading) return false;
+  if (i.video) return i.watchable;
+  const Category c = categoryOf(i);
+  return !i.finalPath.empty() && (c == Category::Video || c == Category::Music);
+}
+
 QVariant DownloadModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid() || index.row() >= rowCount()) return {};
   const DownloadInfo& i = rows_[static_cast<size_t>(index.row())];
@@ -87,6 +94,7 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
     case UrlRole: return qs(i.url);
     case ResumableRole: return i.resumable;
     case VideoRole: return i.video;
+    case WatchableRole: return isWatchable(i);
     default: return {};
   }
 }
@@ -94,7 +102,8 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> DownloadModel::roleNames() const {
   return {{IdRole, "downloadId"}, {NameRole, "name"},   {StateRole, "status"},      {ProgressRole, "progress"},
           {DetailRole, "detail"}, {FixRole, "fix"},     {IconRole, "iconName"},     {CategoryRole, "category"},
-          {UrlRole, "url"},       {ResumableRole, "resumable"}, {VideoRole, "isVideo"}};
+          {UrlRole, "url"},       {ResumableRole, "resumable"}, {VideoRole, "isVideo"},
+          {WatchableRole, "watchable"}};
 }
 
 int DownloadModel::rowOf(qint64 id) const {

@@ -21,7 +21,8 @@ class DownloadModel : public QAbstractListModel {
     CategoryRole,
     UrlRole,
     ResumableRole,
-    VideoRole
+    VideoRole,
+    WatchableRole  // inerken izlenebilir
   };
   using QAbstractListModel::QAbstractListModel;
 
@@ -37,6 +38,7 @@ class DownloadModel : public QAbstractListModel {
   // "scheduled" satırların metni; saatler arka uçta tutulur.
   void setScheduleText(std::function<QString(qint64)> text) { scheduleText_ = std::move(text); }
   void refreshScheduled();
+  static bool isWatchable(const kepce::DownloadInfo& info);
   static kepce::Category categoryOf(const kepce::DownloadInfo& info);
 
  private:

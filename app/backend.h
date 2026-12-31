@@ -18,6 +18,7 @@
 #include "phoneshare.h"
 #include "playlist.h"
 #include "videojobs.h"
+#include "watchserver.h"
 
 // Arayüzün konuştuğu tek nesne. Yalnızca arayüz iş parçacığında kullanılır.
 // Tarayıcı eklentisinden gelen indirme.
@@ -145,6 +146,7 @@ class Backend : public QObject {
   // Yarım indirmenin geçici dosyası her zaman silinir; bitmiş dosya ancak istenirse çöpe taşınır.
   Q_INVOKABLE void remove(qint64 id, bool trashFile);
   Q_INVOKABLE void clearFinished();  // dosyalara dokunmaz
+  Q_INVOKABLE QString watch(qint64 id);  // inerken oynatıcıda açar; sorun varsa metni
   Q_INVOKABLE QString openFile(qint64 id);
   Q_INVOKABLE void openFolder(qint64 id);
   Q_INVOKABLE QString openExtensionFolder() const;
@@ -196,6 +198,8 @@ class Backend : public QObject {
   QTimer summaryTimer_, scheduleTimer_;
   bool workLeft() const;  // inen, sıradaki veya saatini bekleyen var
   PhoneShare phone_;
+  WatchServer::Source watchSource(qint64 id) const;
+  WatchServer watchServer_;
   FileChecker checker_;
   bool shutdownWhenDone_ = false;
   int shutdownIn_ = 0;

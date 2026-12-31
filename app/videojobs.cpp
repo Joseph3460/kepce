@@ -225,13 +225,16 @@ void VideoJobs::launch(Job& job) {
   if (!QDir().mkpath(workDir(job))) return fail(job, "İndirme klasörü oluşturulamadı.");
   job.errors.clear();
   job.file.clear();
+  job.part.clear();
+  job.partSize = -1;
+  job.info.watchable = false;
   job.finishedBytes = job.currentBytes = 0;
 
   QStringList args{"--ignore-config", "--no-playlist", "--newline", "--no-colors", "--continue", "--no-simulate",
                    "--progress", "-N", "4", "--socket-timeout", "20",
                    "--progress-template",
                    "download:KEPCE|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|"
-                   "%(progress.total_bytes_estimate)s|%(progress.speed)s",
+                   "%(progress.total_bytes_estimate)s|%(progress.speed)s|%(info.vcodec)s|%(info.acodec)s|%(progress.tmpfilename)s",
                    "--print", "before_dl:KEPCE-BASLIK|%(filesize,filesize_approx)s|%(title)s",
                    "--print", "after_move:KEPCE-DOSYA|%(filepath)s"};
   // YouTube bir JavaScript çalıştırıcısı ister; yt-dlp Node'u ancak söylenirse kullanır.
@@ -323,6 +326,12 @@ void VideoJobs::readLine(Job& job, const QString& line) {
   i.size = std::max<int64_t>({i.size, i.downloaded, job.finishedBytes + total});
   i.bytesPerSec = f[5].toDouble();
   i.note.clear();
+  // Görüntü ve ses ayrı iniyorsa biri "none" olur; o zaman birleşmeden izlenemez.
+  if (f.size() > 8 && f[6] != "none" && f[7] != "none" && job.request.quality != "audio") {
+    job.part = line.section('|', 8);
+    job.partSize = f[3].toDouble() > 0 ? static_cast<qint64>(f[3].toDouble()) : -1;
+    i.watchable = f[1] == "downloading" && done > 0;
+  }
   if (f[1] == "finished") {
     job.finishedBytes += done;
     job.currentBytes = 0;

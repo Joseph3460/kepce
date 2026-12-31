@@ -23,6 +23,7 @@ struct DownloadInfo {
   // Motorun kendisi doldurmaz; aynı listede gösterilen video işleri kullanır.
   bool video = false;
   std::string note;  // boş değilse durum metninin yerine geçer
+  bool watchable = false;
 };
 
 struct EngineOptions {
@@ -57,6 +58,9 @@ class Engine {
   void remove(int64_t id, bool deletePart);  // bitmiş dosyaya dokunmaz
   void setRateLimit(int64_t bytesPerSec);    // 0: sınırsız
   void setMaxActive(int count);              // aynı anda inecek dosya; 0: sınırsız
+  // İnerken izleme: indirme bu yerden sonrasına öncelik verir; -1 olağan düzene döner.
+  void watch(int64_t id, int64_t offset);
+  std::vector<Segment> watchedSegments(int64_t id) const;  // yalnızca izlenirken dolu
   std::vector<DownloadInfo> list() const;
 
  private:

@@ -41,7 +41,9 @@ with open(part, "ab") as f:
     for n in range(done // 100, 10):
         f.write(b"x" * 100)
         f.flush()
-        say(f"KEPCE|downloading|{(n + 1) * 100}|1000|NA|5000.5")
+        codecs = "none|mp4a" if "ayri" in url else "avc1|mp4a"
+        total = "NA" if "canli" in url else 1000
+        say(f"KEPCE|downloading|{(n + 1) * 100}|{total}|1000|5000.5|{codecs}|{part}")
         time.sleep(0.5 if "yavas" in url else 0.01)
 say("KEPCE|finished|1000|1000|NA|NA")
 say("KEPCE|downloading|250|500|NA|NA")

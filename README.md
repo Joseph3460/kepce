@@ -33,7 +33,7 @@ Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
 
 ## Video indirme
 
-`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. Videonun sağ üstündeki simgeye tıkla veya video sayfasının linkini **Link ekle**'ye yapıştır. Menüdeki **Bir bölümünü indir** ile yalnızca seçtiğin aralığı alabilirsin. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
+`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. Videonun sağ üstündeki simgeye tıkla veya video sayfasının linkini **Link ekle**'ye yapıştır. Menüdeki **Bir bölümünü indir** ile yalnızca seçtiğin aralığı alabilirsin. **Yalnızca altyazı** seçeneği Türkçe ve İngilizce altyazıyı SRT olarak indirir. Oynatma listesi linki yapıştırınca inecek videoları listeden seçersin. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
 
 ## Akıllı hız
 
@@ -44,6 +44,14 @@ Oyun açıkken veya bir uygulama mikrofonu kullanırken (görüşme) indirmeler 
 Biten indirmenin yanındaki telefon simgesi bir QR kod gösterir; aynı ağdaki telefonla okutulunca dosya iner. Eşleşmiş KDE Connect telefonuna doğrudan da gönderilebilir. QR için `prison` gerekir.
 
 Bağlantı TCP 1750-1764 aralığını kullanır. Bu aralık, KDE Connect için açılan 1714-1764'ün içindedir; güvenlik duvarında KDE Connect'e izin yoksa aralığı açman gerekir. QR aktarımı şifresizdir.
+
+## Kolaylıklar
+
+- **İnerken aç:** inen video veya müziğin yanındaki göz simgesi, dosyayı bitmeden Haruna, mpv veya VLC'de açar. Görüntüsü ve sesi ayrı inen videolarda (ör. YouTube) çıkmaz.
+- **Siteye göre klasör:** Ayarlar'dan "bu siteden gelenler şu klasöre" kuralı eklenir.
+- **Dosyayı denetle:** biten indirmeye sağ tıkla. Arşiv, video ve ses için `bsdtar` ve `ffmpeg` kullanılır.
+- **Bitince kapat:** alttaki güç düğmesi, son indirme bitince bilgisayarı 60 saniyelik geri sayımla kapatır.
+- **Aylık özet:** neyi, nereden, ne kadar indirdiğini gösterir. Kayıtlar yalnızca bu bilgisayarda durur.
 
 ## Komut satırı
 

@@ -78,6 +78,7 @@ struct Task {
   bool everHealthy = false;  // bu oturumda en az bir geçerli yanıt geldi
   int failures = 0;  // veri gelmeden art arda yaşanan hatalar
   Clock::time_point nextConnectAt{};
+  int64_t watchAt = -1;  // oynatıcının beklediği yer; -1: izlenmiyor
   int64_t speedMark = 0;
   double speed = 0;
 };
@@ -138,6 +139,7 @@ struct Engine::Impl {
   mutable std::mutex mutex;  // commands ve infos
   std::vector<std::function<void()>> commands;
   std::map<int64_t, DownloadInfo> infos;
+  std::map<int64_t, std::vector<Segment>> watched;  // mutex korur
 
   std::map<int64_t, std::unique_ptr<Task>> tasks;  // yalnızca ağ iş parçacığı
   int maxActive = 0;                               // yalnızca ağ iş parçacığı
@@ -198,7 +200,7 @@ struct Engine::Impl {
                              : !r.request.filename.empty() ? sanitizeFilename(r.request.filename)
                                                            : pickFilename("", r.request.url);
     return {r.id, r.request.url, name, r.mimeType, r.finalPath, r.state, r.error, r.httpStatus, r.size, downloaded,
-            r.state == State::Downloading ? t.speed : 0, static_cast<int>(t.connections.size()), r.resumable, false, {}};
+            r.state == State::Downloading ? t.speed : 0, static_cast<int>(t.connections.size()), r.resumable, false, {}, false};
   }
 
   void publish(const Task& t) {
@@ -206,6 +208,8 @@ struct Engine::Impl {
     {
       std::lock_guard lock(mutex);
       infos[info.id] = info;
+      if (t.watchAt >= 0 && t.map) watched[info.id] = t.map->snapshot();
+      else watched.erase(info.id);
     }
     if (options.onUpdate) options.onUpdate(info);
   }
@@ -294,7 +298,7 @@ struct Engine::Impl {
       // İlk yanıt doğrulanmadan sunucuya yeni istek yağdırılmaz.
       if (!t.connections.empty() && !hasHealthy(t)) return;
       if (!t.record.resumable && !t.connections.empty()) return;
-      const auto segment = t.map->claim();
+      const auto segment = t.watchAt >= 0 ? t.map->claimNear(t.watchAt) : t.map->claim();
       if (!segment) return;
       connect(t, *segment);
     }
@@ -819,6 +823,22 @@ struct Engine::Impl {
     publish(t);
   }
 
+  void watch(Task& t, int64_t offset) {
+    t.watchAt = offset;
+    if (offset >= 0 && t.active && !t.finishing && t.map && t.record.resumable) {
+      // Uzakta çalışan bağlantılar bırakılır; fill() onları izlenen yerin önüne dizer.
+      const int64_t reach = offset + (t.limit + 1) * SegmentMap::kWatchChunk;
+      std::vector<Connection*> away;
+      for (const auto& c : t.connections)
+        if (c->segment >= 0) {
+          const int64_t pos = t.map->at(c->segment).pos;
+          if (pos > reach || pos < offset - SegmentMap::kWatchChunk) away.push_back(c.get());
+        }
+      for (Connection* c : away) close(*c);
+    }
+    publish(t);
+  }
+
   void resume(Task& t) {
     if (!t.active && !t.waiting && t.record.state != State::Finished) enqueue(t);
   }
@@ -861,6 +881,7 @@ struct Engine::Impl {
     tasks.erase(it);
     std::lock_guard lock(mutex);
     infos.erase(id);
+    watched.erase(id);
   }
 };
 
@@ -935,6 +956,16 @@ void Engine::setRateLimit(int64_t bytesPerSec) {
 
 void Engine::setMaxActive(int count) {
   impl_->post([impl = impl_.get(), count] { impl->maxActive = count; });
+}
+
+void Engine::watch(int64_t id, int64_t offset) {
+  impl_->postTo(id, [impl = impl_.get(), offset](Task& t) { impl->watch(t, offset); });
+}
+
+std::vector<Segment> Engine::watchedSegments(int64_t id) const {
+  std::lock_guard lock(impl_->mutex);
+  const auto it = impl_->watched.find(id);
+  return it == impl_->watched.end() ? std::vector<Segment>{} : it->second;
 }
 
 std::vector<DownloadInfo> Engine::list() const {

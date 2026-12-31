@@ -34,6 +34,9 @@ class VideoJobs : public QObject {
 
   void add(qint64 id, const VideoRequest& request, const QString& folder, bool hold = false);
   const VideoRequest& request(qint64 id) const { return jobs_.at(id).request; }  // çerezsiz
+  // Tek parça inen videonun büyüyen dosyası; görüntüsü ve sesi ayrı iniyorsa boş.
+  QString partFile(qint64 id) const { return jobs_.contains(id) ? jobs_.at(id).part : QString(); }
+  qint64 partSize(qint64 id) const { return jobs_.contains(id) ? jobs_.at(id).partSize : -1; }  // bilinmiyorsa -1
   bool contains(qint64 id) const { return jobs_.contains(id); }
   qint64 findUnfinished(const VideoRequest& request) const;  // aynısı bitmemişse numarası, yoksa 0
   void pause(qint64 id, kepce::State target = kepce::State::Paused);  // veya Scheduled
@@ -59,6 +62,8 @@ class VideoJobs : public QObject {
     VideoRequest request;  // çerezler burada tutulmaz, bkz. cookieFile()
     QString folder, file, errors;
     QString firstError;
+    QString part;
+    qint64 partSize = -1;
     size_t source = 0;  // sources() içinde denenen adres
     std::unique_ptr<QProcess> process;
     qint64 finishedBytes = 0, currentBytes = 0;

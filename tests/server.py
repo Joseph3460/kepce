@@ -87,7 +87,8 @@ class Handler(BaseHTTPRequestHandler):
             status = int(o["over_status"])
             return simple(status, [("Retry-After", "1")] if status == 429 else [])
 
-        size, seed = int(o.get("size", 1000)), int(o.get("seed", 0))
+        source = open(o["file"], "rb") if "file" in o else None  # üretilen veri yerine gerçek dosya
+        size, seed = os.path.getsize(o["file"]) if source else int(o.get("size", 1000)), int(o.get("seed", 0))
         begin, end, status = 0, size, 200
         headers = [(name, o[k]) for name, k in
                    (("Set-Cookie", "setcookie"), ("ETag", "etag"), ("Content-Type", "type"), ("Last-Modified", "modified"), ("Content-Disposition", "cd")) if k in o]
@@ -135,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     self.connection.shutdown(socket.SHUT_RDWR)
                     return
-            data = body(at, stop, seed)
+            if source:
+                source.seek(at)
+            data = source.read(stop - at) if source else body(at, stop, seed)
             self.wfile.write(b"%x\r\n%b\r\n" % (len(data), data) if chunked else data)
             entry["sent"] += len(data)
             at = stop

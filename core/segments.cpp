@@ -35,6 +35,39 @@ std::optional<int> SegmentMap::claim() {
   return static_cast<int>(entries_.size()) - 1;
 }
 
+int SegmentMap::split(int id, int64_t at) {
+  Segment& s = entries_[static_cast<size_t>(id)].segment;
+  const Segment tail{at, s.end, at};
+  s.end = at;
+  entries_.push_back({tail});
+  return static_cast<int>(entries_.size()) - 1;
+}
+
+std::optional<int> SegmentMap::claimNear(int64_t offset) {
+  std::vector<int> order;
+  for (size_t i = 0; i < entries_.size(); ++i) {
+    const Segment& s = entries_[i].segment;
+    if (s.end == INT64_MAX) return claim();
+    if (s.pos < s.end && s.end > offset) order.push_back(static_cast<int>(i));
+  }
+  std::ranges::sort(order, {}, [&](int i) { return at(i).begin; });
+  for (int id : order) {
+    const Segment s = at(id);
+    const bool ahead = offset - s.pos >= kMinSplit;  // istenen yer bu parçanın çok ilerisinde
+    if (entries_[static_cast<size_t>(id)].owned) {
+      const int64_t cut = ahead ? offset : s.pos + kWatchChunk;
+      if (s.end - cut < kMinSplit) continue;
+      id = split(id, cut);
+    } else if (ahead) {
+      id = split(id, offset);
+    }
+    if (at(id).end - at(id).pos > 2 * kWatchChunk) split(id, at(id).pos + kWatchChunk);
+    entries_[static_cast<size_t>(id)].owned = true;
+    return id;
+  }
+  return claim();
+}
+
 void SegmentMap::release(int id) { entries_[static_cast<size_t>(id)].owned = false; }
 
 int64_t SegmentMap::advance(int id, int64_t n) {

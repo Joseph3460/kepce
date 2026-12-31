@@ -2,7 +2,7 @@ find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControl
 set(CMAKE_AUTOMOC ON)
 
 add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h ipc.cpp ipc.h browsers.cpp browsers.h videojobs.cpp videojobs.h
-            activity.cpp activity.h phoneshare.cpp phoneshare.h playlist.cpp playlist.h history.cpp history.h filechecker.cpp filechecker.h)
+            activity.cpp activity.h phoneshare.cpp phoneshare.h playlist.cpp playlist.h history.cpp history.h filechecker.cpp filechecker.h watchserver.cpp watchserver.h)
 target_include_directories(kepce-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kepce-ui PUBLIC kepce-core Qt6::Core Qt6::Gui Qt6::DBus Qt6::Network)
 

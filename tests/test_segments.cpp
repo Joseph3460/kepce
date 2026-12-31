@@ -24,6 +24,43 @@ class TestSegments : public QObject {
     QCOMPARE(m.at(*m.claim()).begin, 5 * M);
     QCOMPARE(m.at(a).end, 5 * M);
   }
+  void watchingClaimsNearby() {
+    const int64_t W = SegmentMap::kWatchChunk;
+    SegmentMap m(100 * M);
+    const int a = *m.claim();
+    m.advance(a, M);
+    // Aynı yer: süren bağlantının önü 4'er MB'lık parçalarla doldurulur.
+    QVERIFY((m.at(*m.claimNear(0)) == Segment{M + W, M + 2 * W, M + W}));
+    QVERIFY((m.at(*m.claimNear(0)) == Segment{M + 2 * W, M + 3 * W, M + 2 * W}));
+    // Uzağa atlandı: tam istenen yerden başlar.
+    QCOMPARE(m.at(*m.claimNear(70 * M)).pos, 70 * M);
+    QCOMPARE(m.at(*m.claimNear(70 * M)).pos, 70 * M + W);
+  }
+  void watchingStillFinishesEverything() {
+    std::mt19937 random(7);
+    for (int round = 0; round < 200; ++round) {
+      const int64_t size = static_cast<int64_t>(random() % (64 * M)) + 1;
+      SegmentMap m(size);
+      std::vector<int> owned;
+      int steps = 0;
+      while (!m.complete()) {
+        QVERIFY(++steps < 100000);
+        if (owned.size() < 4)
+          if (const auto id = m.claimNear(static_cast<int64_t>(random()) % size)) owned.push_back(*id);
+        QVERIFY(!owned.empty());
+        const size_t i = random() % owned.size();
+        m.advance(owned[i], static_cast<int64_t>(random() % (3 * M)));
+        const bool done = m.at(owned[i]).pos == m.at(owned[i]).end;
+        if (done || random() % 8 == 0) m.release(owned[i]), owned.erase(owned.begin() + static_cast<long>(i));
+      }
+      int64_t expected = 0;  // boşluk ve çakışma yok
+      for (const Segment& s : m.snapshot()) {
+        QCOMPARE(s.begin, expected);
+        expected = s.end;
+      }
+      QCOMPARE(expected, size);
+    }
+  }
   void respectsMinimumSplit() {
     SegmentMap small(M - 1);
     QVERIFY(small.claim());

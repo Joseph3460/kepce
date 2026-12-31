@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QMimeDatabase>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -739,6 +740,45 @@ void Backend::clearFinished() {
   for (const DownloadInfo& i : model_.all())
     if (i.state == State::Finished) ids.push_back(i.id);
   for (const qint64 id : ids) remove(id, false);
+}
+
+WatchServer::Source Backend::watchSource(qint64 id) const {
+  WatchServer::Source out;
+  const DownloadInfo* i = model_.find(id);
+  if (!i || i->state == State::Error) {
+    out.alive = false;
+    return out;
+  }
+  const QString path = qs(i->finalPath.string());
+  out.complete = i->state == State::Finished;
+  if (i->video) {
+    if (out.complete) out.paths << path;
+    else out.paths << videos_->partFile(id);
+    out.size = out.complete ? i->size : videos_->partSize(id);
+    const qint64 written = QFileInfo(out.paths.first()).size();
+    out.ready = {{0, out.size >= 0 ? out.size : INT64_MAX, written}};
+  } else {
+    out.paths << path + kPartSuffix << path;
+    if (out.complete) out.paths = {path};
+    out.size = i->size;
+    out.ready = engine_->watchedSegments(id);
+  }
+  return out;
+}
+
+QString Backend::watch(qint64 id) {
+  const DownloadInfo* i = model_.find(id);
+  if (!i || !DownloadModel::isWatchable(*i)) return "Bu dosya inerken açılamıyor; bitmesini bekle.";
+  const QString name = qs(i->name) + (i->video ? ".mp4" : "");
+  const QString player = WatchServer::findPlayer(QMimeDatabase().mimeTypeForFile(name, QMimeDatabase::MatchExtension).name());
+  if (player.isEmpty()) return "İnerken izlemek için Haruna, mpv veya VLC kurulu olmalı.";
+  const bool video = i->video;
+  const QString url = watchServer_.open(name, [this, id] { return watchSource(id); }, [this, id, video](qint64 offset) {
+    if (!video) engine_->watch(id, offset);
+  });
+  if (url.isEmpty()) return "Oynatıcı için bağlantı açılamadı.";
+  if (!video) engine_->watch(id, 0);
+  return QProcess::startDetached(player, {url}) ? QString() : "Oynatıcı açılamadı.";
 }
 
 QString Backend::openFile(qint64 id) {
