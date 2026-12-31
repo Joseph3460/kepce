@@ -25,10 +25,17 @@ jobs:
           pacboy: >-
             gcc:p cmake:p ninja:p pkgconf:p curl:p sqlite3:p python:p
             qt6-base:p qt6-declarative:p qt6-svg:p
-            kirigami:p prison:p qqc2-desktop-style:p breeze-icons:p ffmpeg:p nodejs:p nsis:p qt6-translations:p
+            kirigami:p prison:p qqc2-desktop-style:p breeze-icons:p ffmpeg:p nodejs:p nsis:p ccache:p qt6-translations:p
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
       - name: Derle
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build -- -k 0
       - name: Test
         if: always()

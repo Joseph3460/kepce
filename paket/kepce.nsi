@@ -9,8 +9,8 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Kepce"
 SetCompressor /SOLID lzma
 !define UYGULAMA "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kepce"
-!define MUI_ICON "${__FILEDIR__}\..\app\kepce.ico"
-!define MUI_UNICON "${__FILEDIR__}\..\app\kepce.ico"
+!define MUI_ICON "..\app\kepce.ico"
+!define MUI_UNICON "..\app\kepce.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\bin\kepce.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Kepçe'yi aç"
 !insertmacro MUI_PAGE_WELCOME
