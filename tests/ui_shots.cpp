@@ -138,6 +138,8 @@ int main(int argc, char** argv) {
   QTest::qWait(300);
   dialog("openAddDialog", "https://www.youtube.com/watch?v=jNQXAC9IVRw");
   shot("8-video-ekle");
+  click("Yalnızca bir bölümünü indir");
+  shot("12-bolum");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
   dialog("openAddDialog", "bozuk link");

@@ -74,6 +74,7 @@
   }
 
   function closeMenu(badge) {
+    badge.pinned = false;
     badge.menu.style.setProperty("display", "none");
     badge.icon.style.setProperty("opacity", "0.8");
   }
@@ -107,7 +108,59 @@
     const options = Rules.QUALITIES.filter(([id]) =>
       choice.kind === "file" ? id === "best" : !audioOnly || id === "audio"
     );
-    openMenu(badge, options.map(([quality, label]) => item(label, () => request(badge, { ...message, quality }))));
+    const rows = options.map(([quality, label]) => item(label, () => request(badge, { ...message, quality })));
+    if (message.duration > 1) rows.push(item("Bir bölümünü indir…", () => openClip(media, badge, message, audioOnly)));
+    openMenu(badge, rows);
+  }
+
+  // Videoyu istenen yere sarıp "Şu an" ile başı ve sonu işaretletir. Sarmak için sayfaya
+  // tıklanacağından bu panel dışarı tıklayınca kapanmaz.
+  function openClip(media, badge, message, audioOnly) {
+    const panel = el("div", {
+      all: "initial", display: "flex", "flex-direction": "column", gap: "8px", background: "#22303a", padding: "10px 12px",
+      "border-radius": "8px", "box-shadow": "0 1px 5px rgba(0,0,0,.5)", color: "#fff", font: "600 13px/1.35 system-ui, sans-serif",
+    });
+    const field = (label, value, hint) => {
+      const row = el("div", { display: "flex", "align-items": "center", gap: "6px" });
+      const input = el("input", {
+        all: "initial", "box-sizing": "border-box", width: "92px", padding: "5px 8px", background: "#fff", color: "#111",
+        "border-radius": "6px", font: "13px/1.3 system-ui, sans-serif",
+      });
+      input.value = value;
+      input.placeholder = hint;
+      input.setAttribute("aria-label", label);
+      const now = makeButton(label + ": şu an", { background: "#12776f", padding: "5px 9px", "box-shadow": "none" },
+        () => ((input.value = Rules.timeText(media.currentTime)), status("")));
+      now.textContent = "Şu an";
+      row.append(el("span", { width: "32px" }, label), input, now);
+      panel.append(row);
+      return input;
+    };
+    const from = field("Baş", Rules.timeText(media.currentTime), "baştan");
+    const to = field("Son", "", "sonuna kadar");
+    const warning = el("div", { display: "none", color: "#ffd166", "max-width": "210px" });
+    warning.setAttribute("role", "status");
+    const status = (text) => {
+      warning.textContent = text;
+      warning.style.setProperty("display", text ? "block" : "none");
+    };
+    const submit = (quality) => {
+      const clip = Rules.readClip(from.value, to.value);
+      if (clip.error) return status(clip.error);
+      badge.pinned = false;
+      request(badge, { ...message, quality, clipStart: clip.start, clipEnd: clip.end });
+    };
+    const action = (text, quality) => {
+      const b = makeButton(text, { background: "#12776f", padding: "7px 12px", "text-align": "center", "box-shadow": "none" },
+        () => submit(quality));
+      b.textContent = text;
+      return b;
+    };
+    panel.append(warning);
+    if (!audioOnly) panel.append(action("Bölümü indir", "best"));
+    panel.append(action("Yalnızca sesini indir", "audio"));
+    openMenu(badge, [panel]);
+    badge.pinned = true;
   }
 
   // X, Instagram gibi akışlarda her gönderinin kendi adresi vardır.
@@ -147,7 +200,8 @@
       host.id = "kepce-katman";
       layer = { host, root: host.attachShadow({ mode: "closed" }) };
       // Simgeye basmak oynatıcıyı durdurmasın.
-      for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "dblclick"])
+      // Süre yazarken de sayfanın kısayolları çalışmasın.
+      for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "dblclick", "keydown", "keypress", "keyup"])
         host.addEventListener(type, (event) => event.stopPropagation());
     }
     // Tam ekranda yalnızca tam ekran öğesinin içi görünür.
@@ -214,7 +268,7 @@
   addEventListener("resize", soon, { passive: true });
   document.addEventListener("fullscreenchange", soon);
   document.addEventListener("pointerdown", (event) => {
-    if (!event.composedPath().includes(layer?.host)) for (const badge of badges.values()) if (!badge.busy) closeMenu(badge);
+    if (!event.composedPath().includes(layer?.host)) for (const badge of badges.values()) if (!badge.busy && !badge.pinned) closeMenu(badge);
   }, { capture: true, passive: true });
   setInterval(() => document.visibilityState === "visible" && update(), 700);
   refresh();

@@ -47,6 +47,31 @@
     ["audio", "Yalnızca ses (MP3)"],
   ];
 
+  // 750 -> "12:30", 3723 -> "1:02:03"
+  function timeText(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    const two = (n) => String(n).padStart(2, "0");
+    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+  }
+
+  // "12:30", "1:02:03", "90" -> saniye; bozuksa -1
+  function parseTime(text) {
+    const m = /^(?:(?:(\d{1,2}):)?(\d{1,3}):)?(\d{1,5})$/.exec(text.trim());
+    if (!m || (m[2] && +m[3] > 59) || (m[1] && +m[2] > 59)) return -1;
+    return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + +m[3];
+  }
+
+  // Kutulardan bölümü çıkarır: { start, end } veya { error }. Boş son, "sonuna kadar" demektir (0).
+  function readClip(from, to) {
+    const start = from.trim() ? parseTime(from) : 0;
+    const end = to.trim() ? parseTime(to) : 0;
+    if (start < 0 || end < 0) return { error: "Süreyi 12:30 gibi yaz." };
+    if (!start && !end) return { error: "Başı veya sonu işaretle." };
+    if (to.trim() && end <= start) return { error: "Son, baştan sonra olmalı." };
+    return { start, end };
+  }
+
   // Küçük önizleme ve reklam videolarında düğme çıkmasın.
   function bigEnough(tag, box) {
     return tag === "AUDIO" ? box.width >= 150 && box.height >= 20 : box.width >= 160 && box.height >= 90;
@@ -108,5 +133,5 @@
     return "";
   }
 
-  root.KepceRules = { QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
+  root.KepceRules = { timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
 })(globalThis);

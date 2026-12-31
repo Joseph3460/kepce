@@ -16,6 +16,9 @@ struct VideoRequest {
   QString media;              // eklentinin yakaladığı yayın listesi (HLS/DASH), yoksa boş
   QString referer, userAgent;
   QJsonArray cookies;         // {domain, path, secure, expires, name, value}
+  int clipStart = 0, clipEnd = 0;  // yalnızca bu saniyeler arası; clipEnd 0 ise sonuna kadar
+
+  bool isClip() const { return clipStart > 0 || clipEnd > 0; }
 };
 
 class VideoJobs : public QObject {
@@ -28,7 +31,7 @@ class VideoJobs : public QObject {
 
   void add(qint64 id, const VideoRequest& request, const QString& folder, bool hold = false);
   bool contains(qint64 id) const { return jobs_.contains(id); }
-  qint64 findUnfinished(const QString& url, const QString& quality) const;  // yoksa 0
+  qint64 findUnfinished(const VideoRequest& request) const;  // aynısı bitmemişse numarası, yoksa 0
   void pause(qint64 id, kepce::State target = kepce::State::Paused);  // veya Scheduled
   void resume(qint64 id);
   void restart(qint64 id);

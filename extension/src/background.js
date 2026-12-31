@@ -98,7 +98,8 @@ async function tabOf(sender) {
 async function sendVideo(message, sender) {
   const tab = await tabOf(sender);
   const page = message.page || message.url;
-  const media = await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0);
+  // Bölüm kesilirken doğrudan dosya da yt-dlp ile alınır.
+  const media = message.type === "file" && message.clipEnd !== undefined ? message.url : await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0);
   const cookies = [];
   // YouTube oturumu paylaşılmaz: hesabın kısıtlanmasına yol açabilir ve herkese açık videoda gerekmez.
   if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(Rules.hostOf(page)))
@@ -106,6 +107,7 @@ async function sendVideo(message, sender) {
       cookies.push(...(await api.cookies.getAll(tab?.cookieStoreId ? { url, storeId: tab.cookieStoreId } : { url }).catch(() => [])));
   return send({
     type: "video", url: page, media, title: message.title || "", quality: message.quality || "best",
+    clipStart: message.clipStart || 0, clipEnd: message.clipEnd || 0,
     referer: sender.url || page, userAgent: navigator.userAgent,
     cookies: cookies.map((c) => ({
       domain: c.domain, path: c.path, secure: c.secure, expires: Math.floor(c.expirationDate || 0), name: c.name, value: c.value,
@@ -114,6 +116,7 @@ async function sendVideo(message, sender) {
 }
 
 async function sendFile(message, sender) {
+  if (message.clipEnd !== undefined) return sendVideo(message, sender);
   const tab = await tabOf(sender);
   const reply = await send(await describe(message.url, { referer: sender.url || "" }, tab?.cookieStoreId));
   return reply.ok || reply.missing ? reply : sendVideo(message, sender); // doğrudan inmediyse yt-dlp dener

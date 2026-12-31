@@ -20,8 +20,25 @@ using namespace kepce;
 
 namespace {
 constexpr const char* kPreparing = "Video hazırlanıyor…";
+constexpr const char* kClipping = "Seçilen bölüm indiriliyor…";
 constexpr const char* kNoVideo = "Bu sayfada indirilebilir video bulunamadı.";
 QString qs(const std::string& s) { return QString::fromStdString(s); }
+
+// Dosya adında ":" kullanılamadığı için 12.30 biçimi.
+QString clipSuffix(const VideoRequest& r) {
+  const auto time = [](int s) {
+    const QString minutes = QString("%1.%2").arg(s / 60 % 60, s >= 3600 ? 2 : 1, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'));
+    return s >= 3600 ? QString::number(s / 3600) + "." + minutes : minutes;
+  };
+  return " (" + time(r.clipStart) + "-" + (r.clipEnd > 0 ? time(r.clipEnd) : QString("son")) + ")";
+}
+
+// yt-dlp, videonun dışında kalan aralıkta boş dosya bırakıp "başarılı" der.
+bool hasContent(const QString& file) {
+  QProcess probe;
+  probe.start("ffprobe", {"-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file}, QIODevice::ReadOnly);
+  return probe.waitForFinished(5000) && probe.readAllStandardOutput().trimmed().toDouble() > 0.1;
+}
 }  // namespace
 
 VideoJobs::VideoJobs(const QString& savePath, QObject* parent) : QObject(parent), savePath_(savePath) {
@@ -43,7 +60,8 @@ VideoJobs::VideoJobs(const QString& savePath, QObject* parent) : QObject(parent)
     job.info.state = static_cast<State>(o["state"].toInt());
     if (job.info.state == State::Downloading) job.info.state = State::Queued;
     job.request = {o["url"].toString(),   o["title"].toString(),   o["quality"].toString(), o["media"].toString(),
-                   o["referer"].toString(), o["userAgent"].toString(), {}};
+                   o["referer"].toString(), o["userAgent"].toString(), {},                     o["clipStart"].toInt(),
+                   o["clipEnd"].toInt()};
     job.folder = o["folder"].toString();
   }
 }
@@ -69,6 +87,8 @@ void VideoJobs::save() const {
                        {"media", job.request.media},
                        {"referer", job.request.referer},
                        {"userAgent", job.request.userAgent},
+                       {"clipStart", job.request.clipStart},
+                       {"clipEnd", job.request.clipEnd},
                        {"folder", job.folder}};
   QSaveFile f(savePath_);
   if (!f.open(QIODevice::WriteOnly)) return;
@@ -87,9 +107,15 @@ int VideoJobs::running() const {
   return static_cast<int>(std::ranges::count_if(jobs_, [](const auto& p) { return p.second.process != nullptr; }));
 }
 
-qint64 VideoJobs::findUnfinished(const QString& url, const QString& quality) const {
-  for (const auto& [id, job] : jobs_)
-    if (job.info.state != State::Finished && (job.request.media.isEmpty() ? job.request.url : job.request.media) == url && job.request.quality == quality) return id;
+qint64 VideoJobs::findUnfinished(const VideoRequest& r) const {
+  // Aynı sayfada birden çok video olabilir; yakalanan yayın da aynıysa bu aynı videodur.
+  const auto key = [](const VideoRequest& v) { return v.media.isEmpty() ? v.url : v.media; };
+  for (const auto& [id, job] : jobs_) {
+    const VideoRequest& other = job.request;
+    if (job.info.state != State::Finished && key(other) == key(r) && other.quality == r.quality &&
+        other.clipStart == r.clipStart && other.clipEnd == r.clipEnd)
+      return id;
+  }
   return 0;
 }
 
@@ -217,6 +243,11 @@ void VideoJobs::launch(Job& job) {
     args << "-f" << "bv*" + limit + "+ba/b" + limit + "/b" << "-S" << "res,fps,ext:mp4:m4a"
          << "--merge-output-format" << "mp4/mkv";
   }
+  if (job.request.isClip()) {
+    const QString end = job.request.clipEnd > 0 ? QString::number(job.request.clipEnd) : QString("inf");
+    // Hassas kesim: yeniden kodlar, ama tam istenen karede başlar.
+    args << "--download-sections" << "*" + QString::number(job.request.clipStart) + "-" + end << "--force-keyframes-at-cuts";
+  }
   if (rateLimit_ > 0) args << "--limit-rate" << QString::number(rateLimit_);
   const QString url = sources(job).value(static_cast<qsizetype>(job.source));
   const VideoRequest& r = job.request;
@@ -231,6 +262,7 @@ void VideoJobs::launch(Job& job) {
       args << "--add-headers" << "Referer:" + r.referer << "--add-headers" << "Origin:" + from.scheme() + "://" + from.authority();
     }
   }
+  if (r.isClip()) name += clipSuffix(r);
   args << "-o" << workDir(job).replace("%", "%%") + "/" + name + ".%(ext)s" << "--" << url;
 
   job.process = std::make_unique<QProcess>();
@@ -255,7 +287,7 @@ void VideoJobs::launch(Job& job) {
   connect(p, &QProcess::errorOccurred, this, [this, id](QProcess::ProcessError e) {
     if (e == QProcess::FailedToStart) onFinished(id, -1, QProcess::CrashExit);
   });
-  job.info.note = kPreparing;
+  job.info.note = r.isClip() ? kClipping : kPreparing;
   job.info.activeConnections = 1;
   setState(job, State::Downloading);
   p->start(exe, args, QIODevice::ReadOnly);
@@ -268,7 +300,7 @@ void VideoJobs::readLine(Job& job, const QString& line) {
     return;
   }
   if (line.startsWith("KEPCE-BASLIK|")) {
-    if (const qint64 total = static_cast<qint64>(line.section('|', 1, 1).toDouble()); total > 0) i.size = total;
+    if (const qint64 total = static_cast<qint64>(line.section('|', 1, 1).toDouble()); total > 0 && !job.request.isClip()) i.size = total;
     const bool page = sources(job).value(static_cast<qsizetype>(job.source)) == job.request.url;
     if (const QString title = line.section('|', 2); !title.isEmpty() && page) i.name = title.toStdString();
     emit updated(i);
@@ -318,8 +350,13 @@ void VideoJobs::onFinished(qint64 id, int exitCode, QProcess::ExitStatus status)
       job.info.downloaded = 0;
       return launch(job);
     }
+    if (job.request.isClip() && error.contains("ffmpeg exited"))
+      return fail(job, "Bu site bölüm indirmeye izin vermiyor. Videonun tamamını indirmeyi dene."), emit runningChanged(), start();
     if (job.source > 0 && job.firstError != kNoVideo) error.clear();
     fail(job, error.isEmpty() && job.source > 0 ? job.firstError : errorText(error));
+  } else if (job.request.isClip() && !hasContent(job.file)) {
+    clean(job);
+    fail(job, "Seçtiğin bölüm videonun dışında kalıyor.");
   } else {
     try {
       const std::filesystem::path from = job.file.toStdString();

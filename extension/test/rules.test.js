@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("../src/rules.js");
-const { permalink, isManifest, readManifest, pickManifest, mediaChoice, bigEnough, DEFAULTS, shouldCapture, cookieHeader, sizeOf } = globalThis.KepceRules;
+const { timeText, parseTime, readClip, permalink, isManifest, readManifest, pickManifest, mediaChoice, bigEnough, DEFAULTS, shouldCapture, cookieHeader, sizeOf } = globalThis.KepceRules;
 
 const item = { url: "https://site.test/a.zip", referrer: "https://site.test/", state: "in_progress", totalBytes: 5e6, fileSize: -1 };
 const capture = (change = {}, settings = {}, posts = new Map()) =>
@@ -32,6 +32,19 @@ test("video kaynağı seçimi", () => {
   assert.equal(mediaChoice({ currentSrc: "blob:https://video.test/1" }, page).url, page);
   assert.equal(mediaChoice({ currentSrc: "https://a.b/liste.m3u8?x=1" }, page).kind, "video");
   assert.equal(mediaChoice({ currentSrc: "https://a.b/f.mp4", mediaKeys: {} }, page).kind, "protected");
+});
+test("süre okunur ve yazılır", () => {
+  for (const [text, s] of [["12:30", 750], ["1:02:03", 3723], ["90", 90], [" 0:05 ", 5], ["75:00", 4500]]) assert.equal(parseTime(text), s);
+  for (const bad of ["", "12:70", "1:75:00", "abc", "-5", "1:2:3:4", "12.30"]) assert.equal(parseTime(bad), -1);
+  assert.equal(timeText(750.9), "12:30");
+  assert.equal(timeText(3723), "1:02:03");
+  assert.equal(timeText(5), "0:05");
+});
+test("bölüm kutuları", () => {
+  assert.deepEqual(readClip("0:10", "0:20"), { start: 10, end: 20 });
+  assert.deepEqual(readClip("0:10", ""), { start: 10, end: 0 });
+  assert.deepEqual(readClip("", "0:20"), { start: 0, end: 20 });
+  for (const [a, b] of [["", ""], ["0:20", "0:10"], ["0:20", "0:20"], ["x", "0:10"], ["", "0:00"]]) assert.ok(readClip(a, b).error, a + "|" + b);
 });
 test("akıştaki gönderinin adresi", () => {
   const links = ["https://x.com/kisi", "https://baska.test/status/1", "https://x.com/kisi/status/42"];

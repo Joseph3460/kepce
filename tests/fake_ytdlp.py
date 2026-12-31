@@ -18,7 +18,7 @@ def say(text):
 
 
 for word, error in (("drm", "This video is DRM protected"), ("desteksiz", "Unsupported URL: x"),
-                    ("giris", "Sign in to confirm your age"), ("ag", "Unable to download webpage: timed out")):
+                    ("atlamasiz", "ffmpeg exited with code 183"), ("giris", "Sign in to confirm your age"), ("ag", "Unable to download webpage: timed out")):
     if url.endswith(word):
         print("WARNING: önemsiz\nERROR: [site] 1: " + error, file=sys.stderr)
         sys.exit(1)
@@ -36,5 +36,9 @@ say("KEPCE|finished|1000|1000|NA|NA")
 say("KEPCE|downloading|250|500|NA|NA")
 say("KEPCE|finished|500|500|NA|NA")
 final = os.path.join(work, "Örnek ⧸ video" + (".mp3" if audio else ".mp4"))
-os.rename(part, final)
+if "--download-sections" in args and not url.endswith("disinda"):  # aralık videonun içindeyse gerçek, yoksa boş dosya
+    import subprocess
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=1", final], check=True)
+else:
+    os.rename(part, final)
 say("KEPCE-DOSYA|" + final)

@@ -265,6 +265,7 @@ def finished(ext):
 
 
 ICON, FIRST = (617, 23), (580, 62)  # simge ve altındaki menünün ilk satırı
+NOW, CLIP = (598, 109), (540, 145)  # bölüm panelinde "Son: şu an" ve "Bölümü indir"
 
 
 def download_from(name, what, shot=False):
@@ -298,6 +299,31 @@ download_from("dosya.html", "düz video")
 download_from("yayin.html", "akış (HLS)", shot=True)
 download_from("gizli.html", "gizli oynatıcı")
 download_from("cerceve.html", "başka sitenin gömülü oynatıcısı")
+
+# Bölüm: videoyu sar, "Şu an" ile başı ve sonu işaretle.
+for p in finished(".mp4"):
+    p.unlink()
+b.visit(web_base + "/gizli.html")
+run_in_page = b.script if isinstance(b, Firefox) else lambda code: b.call("Runtime.evaluate", b.page, expression=code)
+seek = lambda t: (run_in_page(f"document.querySelector('video').pause(); document.querySelector('video').currentTime = {t};"), time.sleep(0.6))
+seek(1)
+b.click(*ICON)
+time.sleep(0.4)
+b.click(560, 209)  # Bir bölümünü indir…
+time.sleep(0.4)
+b.click(200, 300)  # sayfaya tıklamak paneli kapatmamalı
+seek(3)
+b.click(*NOW)
+time.sleep(0.4)
+b.screenshot(ROOT / "build" / f"video-bolum-{Path(browser).name}.png")
+b.click(*CLIP)
+ok = wait(lambda: finished(".mp4"), 20)
+b.screenshot(ROOT / "build" / f"video-bolum-sonra-{Path(browser).name}.png")
+check(ok, "videonun bir bölümü")
+if ok:
+    length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", finished(".mp4")[0]],
+                                  capture_output=True, text=True).stdout)
+    check(1.9 < length < 2.2, f"bölüm 2 saniye ({length} sn, {finished('.mp4')[0].name})")
 check(not list(kepce_dir.glob(".kepce-video-*")), "geçici klasör temizlendi")
 check(not list(home.glob(".local/state/kepce/cerez-*")), "çerez dosyası silindi")
 

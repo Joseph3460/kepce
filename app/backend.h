@@ -80,7 +80,9 @@ class Backend : public QObject {
   // when: "now", "later" (elle başlatılır), "window" (indirme saatlerinde) veya "SS:dd".
   // Sorun varsa kullanıcıya gösterilecek metni, yoksa boş metin döner.
   Q_INVOKABLE QString add(const QString& url, const QString& name = {}, const QString& folder = {}, const QString& when = "now");
-  Q_INVOKABLE QString addVideo(const QString& pageUrl, const QString& title, const QString& quality, const QString& when = "window");
+  Q_INVOKABLE QString addVideo(const QString& pageUrl, const QString& title, const QString& quality, const QString& when = "window",
+                               const QString& from = {}, const QString& to = {});  // from/to: "12:30", boşsa baş/son
+  static int parseTime(const QString& text);  // "1:02:03", "12:30", "90" -> saniye; bozuksa -1
   QString addVideo(VideoRequest request, const QString& when = "window");  // eklentiden, ek bilgilerle
   Q_INVOKABLE bool isVideoPage(const QString& url) const;  // bilinen video sitesi mi?
   Q_INVOKABLE QString refreshUrl(qint64 id, const QString& url);

@@ -17,6 +17,8 @@ Kirigami.Dialog {
         nameField.text = "";
         chosenFolder = "";
         errorMessage.text = "";
+        clipBox.checked = false;
+        clipFrom.text = clipTo.text = "";
         whenBox.currentIndex = 0;
         timePicker.set("23:00");
         open();
@@ -30,7 +32,12 @@ Kirigami.Dialog {
 
     function submit() {
         const when = whenBox.currentValue === "at" ? timePicker.time : whenBox.currentValue;
-        errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue, when)
+        if (isVideo && clipBox.checked && !clipFrom.text.trim() && !clipTo.text.trim()) {
+            errorMessage.text = "Bölümün başını veya sonunu yaz.";
+            return;
+        }
+        errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue, when,
+                                                       clipBox.checked ? clipFrom.text : "", clipBox.checked ? clipTo.text : "")
                                     : Backend.add(urlField.text, nameField.text, chosenFolder, when);
         if (!errorMessage.text) close();
     }
@@ -80,6 +87,35 @@ Kirigami.Dialog {
                     { value: "720", text: "720p" },
                     { value: "audio", text: "Yalnızca ses (MP3)" }
                 ]
+            }
+            QQC2.CheckBox {
+                id: clipBox
+                visible: dialog.isVideo
+                text: "Yalnızca bir bölümünü indir"
+                onToggled: if (checked) clipFrom.forceActiveFocus()
+            }
+            RowLayout {
+                Kirigami.FormData.label: "Bölüm:"
+                visible: dialog.isVideo && clipBox.checked
+                QQC2.TextField {
+                    id: clipFrom
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                    placeholderText: "Baştan"
+                    Accessible.name: "Bölümün başı"
+                    onAccepted: dialog.submit()
+                }
+                QQC2.Label { text: "–" }
+                QQC2.TextField {
+                    id: clipTo
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                    placeholderText: "Sonuna kadar"
+                    Accessible.name: "Bölümün sonu"
+                    onAccepted: dialog.submit()
+                }
+                QQC2.Label {
+                    opacity: 0.75
+                    text: "Örnek: 12:30"
+                }
             }
             QQC2.TextField {
                 id: nameField

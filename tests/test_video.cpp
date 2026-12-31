@@ -202,6 +202,56 @@ class TestVideo : public QObject {
     QCOMPARE(calls().size(), 1);
     QVERIFY(detail().contains("kopya korumalı"));
   }
+  void parsesTimes() {
+    QCOMPARE(Backend::parseTime("12:30"), 750);
+    QCOMPARE(Backend::parseTime("1:02:03"), 3723);
+    QCOMPARE(Backend::parseTime(" 90 "), 90);
+    for (const char* bad : {"", "12:70", "1:75:00", "abc", "-5", "1:2:3:4", "12.30"}) QCOMPARE(Backend::parseTime(bad), -1);
+  }
+  void downloadsOnlyTheClip() {
+    QCOMPARE(b_->addVideo("https://video.test/1", "", "best", "now", "12:30", "15:00"), QString());
+    QTRY_COMPARE(state(), "done");
+    const QString call = calls().at(0);
+    QVERIFY(call.contains("--download-sections\t*750-900\t--force-keyframes-at-cuts"));
+    QVERIFY(call.contains("(12.30-15.00).%(ext)s"));
+  }
+  void clipCanRunToTheEnd() {
+    b_->addVideo("https://video.test/1", "", "audio", "now", "1:00:05", "");
+    QTRY_COMPARE(state(), "done");
+    QVERIFY(calls().at(0).contains("*3605-inf"));
+    QVERIFY(calls().at(0).contains("(1.00.05-son)"));
+  }
+  void badClipIsRefused() {
+    QVERIFY(b_->addVideo("https://video.test/1", "", "best", "now", "15:00", "12:30").contains("sonra"));
+    QVERIFY(b_->addVideo("https://video.test/1", "", "best", "now", "5", "0").contains("sonra"));
+    QVERIFY(b_->addVideo("https://video.test/1", "", "best", "now", "abc", "").contains("12:30"));
+    QCOMPARE(b_->counts()["all"].toInt(), 0);
+  }
+  void emptyClipIsAnError() {
+    b_->addVideo("https://video.test/disinda", "", "best", "now", "50:00", "51:00");
+    QTRY_COMPARE(state(), "error");
+    QVERIFY(detail().contains(QString("dışında")));
+    QCOMPARE(QDir(tmp_->filePath("in")).entryList(QDir::Files | QDir::Hidden, QDir::Name).size(), 0);
+  }
+  void serverWithoutSeekingIsExplained() {
+    b_->addVideo("https://video.test/atlamasiz", "", "best", "now", "0:10", "0:20");
+    QTRY_COMPARE(state(), "error");
+    QVERIFY(detail().contains(QString("bölüm indirmeye izin vermiyor")));
+  }
+  void differentClipsAreDifferentDownloads() {
+    b_->addVideo("https://video.test/yavas", "", "best", "now", "0:10", "0:20");
+    b_->addVideo("https://video.test/yavas", "", "best", "now", "0:30", "0:40");
+    b_->addVideo("https://video.test/yavas", "", "best", "now", "0:10", "0:20");
+    QCOMPARE(b_->counts()["all"].toInt(), 2);
+  }
+  void clipSurvivesRestart() {
+    b_->addVideo("https://video.test/yavas", "", "best", "later", "0:10", "0:20");
+    b_.reset();
+    open();
+    b_->resume(id());
+    QTRY_COMPARE(calls().size(), 1);
+    QVERIFY(calls().at(0).contains("*10-20"));
+  }
   void knowsVideoPages() {
     QVERIFY(b_->isVideoPage("https://www.youtube.com/watch?v=x"));
     QVERIFY(b_->isVideoPage("https://youtu.be/x"));

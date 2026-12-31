@@ -429,11 +429,16 @@ QString Backend::scheduleText(qint64 id) const {
   return day + " " + timeWithSuffix(it->second.time()) + " başlayacak";
 }
 
-QString Backend::addVideo(const QString& pageUrl, const QString& title, const QString& quality, const QString& when) {
+QString Backend::addVideo(const QString& pageUrl, const QString& title, const QString& quality, const QString& when,
+                          const QString& from, const QString& to) {
   VideoRequest request;
   request.url = pageUrl;
   request.title = title;
   request.quality = quality;
+  request.clipStart = from.trimmed().isEmpty() ? 0 : parseTime(from);
+  request.clipEnd = to.trimmed().isEmpty() ? 0 : parseTime(to);
+  if (request.clipStart < 0 || request.clipEnd < 0) return "Süreyi 12:30 veya 1:05:00 gibi yaz.";
+  if (!to.trimmed().isEmpty() && request.clipEnd == 0) return "Bitiş, başlangıçtan sonra olmalı.";
   return addVideo(std::move(request), when);
 }
 
@@ -445,10 +450,10 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
   r.userAgent = r.userAgent.simplified().left(500);
   if (r.url.isEmpty()) return kBadLink;
   if (!QStringList{"best", "1080", "720", "audio"}.contains(r.quality)) return "Bilinmeyen kalite seçimi.";
+  if (r.clipStart < 0 || r.clipEnd < 0 || (r.clipEnd > 0 && r.clipEnd <= r.clipStart)) return "Bitiş, başlangıçtan sonra olmalı.";
   const QDateTime startAt = nextTime(when);
   if (!startAt.isValid() && !QStringList{"now", "later", "window"}.contains(when)) return kBadTime;
-  // Aynı sayfada birden çok video olabilir; yakalanan yayın da aynıysa bu aynı videodur.
-  if (const qint64 existing = videos_->findUnfinished(r.media.isEmpty() ? r.url : r.media, r.quality)) {
+  if (const qint64 existing = videos_->findUnfinished(r)) {
     resume(existing);
     return {};
   }
@@ -464,6 +469,16 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
     return "İndirme kaydedilemedi: " + QString::fromUtf8(e.what());
   }
   return {};
+}
+
+int Backend::parseTime(const QString& text) {
+  static const QRegularExpression form(R"(^(?:(?:(\d{1,2}):)?(\d{1,3}):)?(\d{1,5})$)");
+  const auto m = form.match(text.trimmed());
+  if (!m.hasMatch()) return -1;
+  const int hours = m.captured(1).toInt(), minutes = m.captured(2).toInt(), seconds = m.captured(3).toInt();
+  if (m.hasCaptured(2) && !m.captured(2).isEmpty() && seconds > 59) return -1;
+  if (!m.captured(1).isEmpty() && minutes > 59) return -1;
+  return hours * 3600 + minutes * 60 + seconds;
 }
 
 bool Backend::isVideoPage(const QString& url) const { return VideoJobs::isKnownSite(cleanUrl(url)); }
