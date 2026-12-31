@@ -228,7 +228,8 @@ void VideoJobs::launch(Job& job) {
   job.info.watchable = false;
   job.finishedBytes = job.currentBytes = 0;
 
-  QStringList args{"--ignore-config", "--no-playlist", "--newline", "--no-colors", "--continue", "--no-simulate",
+  // Kodlama verilmezse Windows'ta çıktıdaki Türkçe harfler, dolayısıyla dosya yolu bozulur.
+  QStringList args{"--ignore-config", "--encoding", "utf-8", "--no-playlist", "--newline", "--no-colors", "--continue", "--no-simulate",
                    "--progress", "-N", "4", "--socket-timeout", "20",
                    "--progress-template",
                    "download:KEPCE|%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|"

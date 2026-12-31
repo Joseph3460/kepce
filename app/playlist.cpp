@@ -47,7 +47,7 @@ void PlaylistReader::read(const QString& url) {
     emit changed();
     return;
   }
-  QStringList args{"--ignore-config", "--flat-playlist", "--yes-playlist", "-J", "--socket-timeout", "20",
+  QStringList args{"--ignore-config", "--encoding", "utf-8", "--flat-playlist", "--yes-playlist", "-J", "--socket-timeout", "20",
                    "--playlist-end", QString::number(kMaxEntries + 1)};
   if (!QStandardPaths::findExecutable("node").isEmpty()) args << "--js-runtimes" << "node";
   args << "--" << url;

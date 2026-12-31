@@ -255,6 +255,11 @@ class TestVideo : public QObject {
     QTRY_COMPARE(calls().size(), 1);
     QVERIFY(calls().at(0).contains("*10-20"));
   }
+  void outputEncodingIsFixed() {
+    b_->addVideo("https://video.test/1", "", "best", "now");
+    QTRY_COMPARE(state(), "done");
+    QVERIFY(calls().at(0).contains("--encoding\tutf-8"));
+  }
   void subtitlesOnly() {
     QCOMPARE(b_->addVideo("https://video.test/1", "", "subs", "now"), QString());
     QTRY_COMPARE(state(), "done");
