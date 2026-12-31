@@ -24,14 +24,19 @@ jobs:
           $bin = "$env:LOCALAPPDATA\Programs\Kepce\bin"
           foreach ($i in 1, 2) { Measure-Command { & "$bin\yt-dlp.exe" --version | Out-Host } | % { "yt-dlp açılış: $($_.TotalSeconds) sn" } }
           Start-Process "$bin\kepce.exe" "--background"; Start-Sleep 5; Get-Process kepce | Stop-Process -Force; Start-Sleep 1
-          choco install vivaldi -y --no-progress | Select-String "installed|failed|ERROR" | Select-Object -Last 4
-          $adaylar = @("$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe")
-          $tur = 0
+          choco install brave vivaldi -y --no-progress | Select-String "installed|failed|ERROR" | Select-Object -Last 4
+          $adaylar = @(
+            "C:\Program Files\Mozilla Firefox\firefox.exe",
+            "C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe",
+            "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe",
+            "C:\Program Files\Vivaldi\Application\vivaldi.exe")
           $hata = 0
           foreach ($exe in $adaylar) {
             if (-not (Test-Path $exe)) { "YOK $exe"; continue }
-            if ($true) { $env:PENCERELI = "1" }
-            "=== $exe pencereli: $env:PENCERELI"
+            "=== $exe"
             $p = Start-Process python "-u tests/e2e_windows.py `"$bin`" `"$exe`"" -PassThru -NoNewWindow -RedirectStandardOutput o.log -RedirectStandardError e.log
             [void]$p.Handle
             if (-not $p.WaitForExit(120000)) { $p.Kill(); "zaman aşımı" }
@@ -46,4 +51,4 @@ jobs:
         if: always()
         with:
           name: ekran
-          path: ekran.png
+          path: ekran-*.png

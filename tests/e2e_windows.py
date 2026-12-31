@@ -1,5 +1,6 @@
 """Kurulu Kepçe'yi Windows'ta gerçek Firefox ile dener. Yalnızca atılacak bir makinede (CI) çalıştır:
 kullanıcının gerçek Kepçe ayarını değiştirir. Kullanım: e2e_windows.py KURULU_BIN_KLASORU [TARAYICI_EXE]"""
+import base64
 import json
 import os
 import subprocess
@@ -94,6 +95,7 @@ class Chromium:
     def go(self, url):
         page = self.call("Target.createTarget", url=url)
         self.page = page["targetId"]
+        self.call("Target.activateTarget", targetId=self.page)
 
     def click(self, x, y):
         session = self.call("Target.attachToTarget", targetId=self.page, flatten=True)["sessionId"]
@@ -102,6 +104,10 @@ class Chromium:
             wait(lambda: False, 0.15)
         for kind in ("mousePressed", "mouseReleased"):
             self.call("Input.dispatchMouseEvent", session, type=kind, x=x, y=y, button="left", clickCount=1)
+
+    def screenshot(self, path):
+        session = self.call("Target.attachToTarget", targetId=self.page, flatten=True)["sessionId"]
+        Path(path).write_bytes(base64.b64decode(self.call("Page.captureScreenshot", session)["data"]))
 
     def close(self):
         self.p.stdin.close()
@@ -129,6 +135,8 @@ try:
     check(not any(down.iterdir()), "tarayıcıda kopya kalmadı")
     go(web_base + "/yayin.html")
     wait(lambda: False, 3)
+    if isinstance(b, Chromium):
+        b.screenshot(f"ekran-{exe.stem}.png")
     click(617, 23)
     wait(lambda: False, 1)
     click(580, 62)
