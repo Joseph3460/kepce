@@ -10,6 +10,10 @@ Kirigami.Dialog {
 
     property string chosenFolder: ""
     readonly property bool isVideo: Backend.isVideoPage(urlField.text)
+    readonly property bool isPlaylist: Backend.isPlaylist(urlField.text)
+    readonly property bool onlyPlaylist: Backend.isOnlyPlaylist(urlField.text)
+    readonly property bool wholeList: isPlaylist && (onlyPlaylist || listBox.checked)
+    signal playlistRequested(string url, string quality, string when)
     readonly property string shownName: nameField.text || Backend.suggestedName(urlField.text)
 
     function openWith(url) {
@@ -17,6 +21,7 @@ Kirigami.Dialog {
         nameField.text = "";
         chosenFolder = "";
         errorMessage.text = "";
+        listBox.checked = false;
         clipBox.checked = false;
         clipFrom.text = clipTo.text = "";
         whenBox.currentIndex = 0;
@@ -32,12 +37,16 @@ Kirigami.Dialog {
 
     function submit() {
         const when = whenBox.currentValue === "at" ? timePicker.time : whenBox.currentValue;
-        if (isVideo && clipBox.checked && !clipFrom.text.trim() && !clipTo.text.trim()) {
+        if (wholeList) {
+            playlistRequested(urlField.text, qualityBox.currentValue, when);
+            return close();
+        }
+        if (isVideo && clipBox.visible && clipBox.checked && !clipFrom.text.trim() && !clipTo.text.trim()) {
             errorMessage.text = "Bölümün başını veya sonunu yaz.";
             return;
         }
         errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue, when,
-                                                       clipBox.checked ? clipFrom.text : "", clipBox.checked ? clipTo.text : "")
+                                                       clipBox.visible && clipBox.checked ? clipFrom.text : "", clipBox.visible && clipBox.checked ? clipTo.text : "")
                                     : Backend.add(urlField.text, nameField.text, chosenFolder, when);
         if (!errorMessage.text) close();
     }
@@ -48,7 +57,7 @@ Kirigami.Dialog {
     standardButtons: Kirigami.Dialog.NoButton
     customFooterActions: [
         Kirigami.Action {
-            text: whenBox.currentValue === "now" ? "İndir" : whenBox.currentValue === "later" ? "Listeye ekle" : "Zamanla"
+            text: dialog.wholeList ? "Videoları göster" : whenBox.currentValue === "now" ? "İndir" : whenBox.currentValue === "later" ? "Listeye ekle" : "Zamanla"
             icon.name: whenBox.currentValue === "now" ? "download" : whenBox.currentValue === "later" ? "list-add" : "clock"
             enabled: urlField.text.trim() !== ""
             onTriggered: dialog.submit()
@@ -85,18 +94,24 @@ Kirigami.Dialog {
                     { value: "best", text: "En iyi kalite" },
                     { value: "1080", text: "1080p" },
                     { value: "720", text: "720p" },
-                    { value: "audio", text: "Yalnızca ses (MP3)" }
+                    { value: "audio", text: "Yalnızca ses (MP3)" },
+                    { value: "subs", text: "Yalnızca altyazı" }
                 ]
             }
             QQC2.CheckBox {
+                id: listBox
+                visible: dialog.isPlaylist && !dialog.onlyPlaylist
+                text: "Oynatma listesinin tamamını indir"
+            }
+            QQC2.CheckBox {
                 id: clipBox
-                visible: dialog.isVideo
+                visible: dialog.isVideo && !dialog.wholeList && qualityBox.currentValue !== "subs"
                 text: "Yalnızca bir bölümünü indir"
                 onToggled: if (checked) clipFrom.forceActiveFocus()
             }
             RowLayout {
                 Kirigami.FormData.label: "Bölüm:"
-                visible: dialog.isVideo && clipBox.checked
+                visible: clipBox.visible && clipBox.checked
                 QQC2.TextField {
                     id: clipFrom
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 6

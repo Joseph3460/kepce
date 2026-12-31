@@ -21,6 +21,7 @@ void onMessage(QtMsgType type, const QMessageLogContext&, const QString& text) {
 
 int main(int argc, char** argv) {
   qInstallMessageHandler(onMessage);
+  qputenv("KEPCE_NO_ACTIVITY", "1");
   QApplication app(argc, argv);
   QIcon::setThemeName(argc > 2 ? argv[2] : "breeze-dark");
   const QDir out(argv[1]);
@@ -155,6 +156,21 @@ int main(int argc, char** argv) {
   shot("8-video-ekle");
   click("Yalnızca bir bölümünü indir");
   shot("12-bolum");
+  QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
+  qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
+  qputenv("FAKE_LOG", tmp.filePath("log").toUtf8());
+  dialog("openAddDialog", "https://www.youtube.com/watch?v=a&list=PL1");
+  QTest::qWait(400);
+  click("Oynatma listesinin tamamını indir");
+  shot("15-liste-sec");
+  click("Videoları göster");
+  check(QTest::qWaitFor([&] { return backend.playlist()->entries().size() == 3; }, 8000), "Oynatma listesi okundu");
+  shot("16-oynatma-listesi");
+  click("3 videoyu indir");
+  check(QTest::qWaitFor([&] { return backend.downloads()->rowCount() == 10; }, 3000), "Liste indirmeye eklendi");
+  for (int i = 0; i < 3; ++i)
+    backend.remove(backend.downloads()->index(0, 0).data(DownloadModel::IdRole).toLongLong(), false);
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
   dialog("openAddDialog", "bozuk link");

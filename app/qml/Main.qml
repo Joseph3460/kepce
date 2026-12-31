@@ -224,7 +224,11 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    AddDialog { id: addDialog }
+    AddDialog {
+        id: addDialog
+        onPlaylistRequested: (url, quality, when) => playlistDialog.openWith(url, quality, when)
+    }
+    PlaylistDialog { id: playlistDialog }
     SettingsDialog { id: settingsDialog }
     RefreshDialog { id: refreshDialog }
     RemoveDialog { id: removeDialog }

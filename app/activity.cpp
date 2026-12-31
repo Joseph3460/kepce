@@ -52,7 +52,8 @@ bool ActivityWatcher::isGame(const QStringList& args) {
     return !tools.contains(args.value(2));
   }
   const auto name = [](const QString& path) { return path.section('/', -1); };
-  static const QStringList launchers{"gamescope", "gamemoderun", "umu-run", "lutris-wrapper"};
+  // gamescope tek başına sayılmaz: geliştirme araçları da pencere açmak için kullanıyor.
+  static const QStringList launchers{"gamemoderun", "umu-run", "lutris-wrapper"};
   if (launchers.contains(name(args[0])) || (args.size() > 1 && launchers.contains(name(args[1])))) return true;
   return name(args[0]).startsWith("java") && std::ranges::any_of(args, [](const QString& a) {
            return a.startsWith("net.minecraft.") || a == "org.prismlauncher.EntryPoint";

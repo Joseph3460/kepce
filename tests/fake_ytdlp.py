@@ -7,8 +7,7 @@ import time
 args = sys.argv[1:]
 url = args[-1]
 assert args[-2] == "--", "adres '--' ardından gelmeli"
-template = args[args.index("-o") + 1]
-work = os.path.dirname(template)
+work = os.path.dirname(args[args.index("-o") + 1]) if "-o" in args else ""
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write("\t".join(args) + "\n")
 
@@ -22,6 +21,18 @@ for word, error in (("drm", "This video is DRM protected"), ("desteksiz", "Unsup
     if url.endswith(word):
         print("WARNING: önemsiz\nERROR: [site] 1: " + error, file=sys.stderr)
         sys.exit(1)
+if "-J" in args:
+    import json
+    names = [("Birinci", 61), ("İkinci / bölüm", 3700), ("[Private video]", 0), ("Üçüncü", None)]
+    print(json.dumps({"title": "Ders: listesi", "entries": [
+        {"url": f"https://video.test/{i}", "title": t, "duration": d} for i, (t, d) in enumerate(names)] + [{"url": "file:///etc/passwd", "title": "kötü"}]}))
+    sys.exit(0)
+if "--skip-download" in args:
+    langs = [] if url.endswith("altyazisiz") else ["en"] if url.endswith("ingilizce") else ["en", "tr"]
+    for lang in langs:
+        with open(os.path.join(work, f"Örnek video.{lang}.srt"), "w") as f:
+            f.write("1\n00:00:01,000 --> 00:00:02,000\nmerhaba\n")
+    sys.exit(1 if url.endswith("ingilizce") else 0)
 audio = "-x" in args
 part = os.path.join(work, "yarim.part")
 done = os.path.getsize(part) if os.path.exists(part) else 0

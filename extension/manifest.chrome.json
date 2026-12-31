@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kepçe",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Tarayıcıdaki indirmeleri Kepçe indirme yöneticisine aktarır.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwITiUDZ+X0jjKOdNJ+GuFN6buk8MVK0BbP8pClEfXwaxEVsgJK5H375C/D65e0egDhWQkWMIDYYJAFi9LvHvNvyY5FaTA8r2zTerL1TBfkuYdGwxM1pOrokjvFRZ29CsjP5i/FHJavQmT7Krbt6SSACFoZb+CY3C1PrHVpemAThwkyTyy/xvO51T3deXh/YesUykK66fQM98bHFYOmU5X/0xebE7D0W+W3E2YLvz5RpVctIrVjswvTce+cwm8JicPJT+Yk44teuHevn+49HDA+42cT/EWumC2xwz04a6mHkjq1fkCuhiRwk67yph26G61IATkntefAroRxUlpHaHrQIDAQAB",
   "minimum_chrome_version": "120",

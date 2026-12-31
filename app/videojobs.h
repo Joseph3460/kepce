@@ -12,11 +12,14 @@
 // bitince dosya asıl klasöre, var olanın üstüne yazmadan taşınır.
 struct VideoRequest {
   QString url;                // video sayfası
-  QString title, quality;     // "best", "1080", "720", "audio"
+  QString title, quality;     // "best", "1080", "720", "audio", "subs" (yalnızca altyazı)
   QString media;              // eklentinin yakaladığı yayın listesi (HLS/DASH), yoksa boş
   QString referer, userAgent;
   QJsonArray cookies;         // {domain, path, secure, expires, name, value}
   int clipStart = 0, clipEnd = 0;  // yalnızca bu saniyeler arası; clipEnd 0 ise sonuna kadar
+
+  QString subfolder;  // oynatma listesinin adı
+  int number = 0;     // listedeki sırası; dosya adının başına yazılır
 
   bool isClip() const { return clipStart > 0 || clipEnd > 0; }
 };
@@ -71,6 +74,7 @@ class VideoJobs : public QObject {
   static QStringList sources(const Job& job);
   void writeCookies(const Job& job, const QJsonArray& cookies) const;
   void clean(const Job& job) const;
+  bool takeSubtitles(Job& job);  // inen altyazıları asıl klasöre taşır; hiç yoksa false
   void save() const;
 
   QString savePath_;

@@ -14,6 +14,7 @@
 #include "downloadmodel.h"
 #include "activity.h"
 #include "phoneshare.h"
+#include "playlist.h"
 #include "videojobs.h"
 
 // Arayüzün konuştuğu tek nesne. Yalnızca arayüz iş parçacığında kullanılır.
@@ -40,6 +41,7 @@ class Backend : public QObject {
   Q_PROPERTY(QString windowEnd READ windowEnd NOTIFY settingsChanged)
   Q_PROPERTY(QString windowText READ windowText NOTIFY settingsChanged)
   Q_PROPERTY(PhoneShare* phone READ phone CONSTANT)
+  Q_PROPERTY(PlaylistReader* playlist READ playlist CONSTANT)
   // Oyun veya görüşme sırasında yavaşlama. slowReason: yavaşlatılmışsa nedeni, yoksa boş.
   Q_PROPERTY(bool smartSpeed READ smartSpeed WRITE setSmartSpeed NOTIFY settingsChanged)
   Q_PROPERTY(qint64 slowLimit READ slowLimit WRITE setSlowLimit NOTIFY settingsChanged)
@@ -66,6 +68,12 @@ class Backend : public QObject {
   void setConnections(int count);
   qint64 rateLimit() const;
   PhoneShare* phone() { return &phone_; }
+  PlaylistReader* playlist() { return &playlist_; }
+  Q_INVOKABLE void readPlaylist(const QString& url);
+  // chosen: playlist.entries ile aynı sırada true/false
+  Q_INVOKABLE QString addPlaylist(const QVariantList& chosen, const QString& quality, const QString& when = "now");
+  Q_INVOKABLE bool isPlaylist(const QString& url) const;
+  Q_INVOKABLE bool isOnlyPlaylist(const QString& url) const;
   Q_INVOKABLE QString sharePhone(qint64 id);  // biten dosyayı telefona açar
   bool smartSpeed() const;
   void setSmartSpeed(bool on);
@@ -158,6 +166,7 @@ class Backend : public QObject {
   std::map<qint64, Pending> pending_;  // tarayıcının yanıtını beklediği indirmeler
   QTimer summaryTimer_, scheduleTimer_;
   PhoneShare phone_;
+  PlaylistReader playlist_;
   std::unique_ptr<ActivityWatcher> watcher_;
   ActivityWatcher::Activity activity_ = ActivityWatcher::None;
   int quietChecks_ = 0;           // art arda "bir şey yok" sayısı

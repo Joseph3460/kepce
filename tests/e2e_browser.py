@@ -25,7 +25,7 @@ for d in (down, kepce_dir, home / ".mozilla", home / ".config/mozilla", home / "
 (home / ".config/kepce/kepce.conf").write_text(f"[General]\nklasor={kepce_dir}\nkategoriKlasorleri=false\n")
 for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
     os.environ.pop(name, None)
-os.environ |= {"HOME": str(home), "KEPCE_SOCKET": str(home / "soket"), "MOZ_ENABLE_WAYLAND": "1"}
+os.environ |= {"HOME": str(home), "KEPCE_NO_ACTIVITY": "1", "KEPCE_SOCKET": str(home / "soket"), "MOZ_ENABLE_WAYLAND": "1"}
 
 server = subprocess.Popen([sys.executable, ROOT / "tests/server.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 base = f"http://127.0.0.1:{server.stdout.readline().strip()}"
@@ -309,7 +309,7 @@ seek = lambda t: (run_in_page(f"document.querySelector('video').pause(); documen
 seek(1)
 b.click(*ICON)
 time.sleep(0.4)
-b.click(560, 209)  # Bir bölümünü indir…
+b.click(560, 246)  # Bir bölümünü indir…
 time.sleep(0.4)
 b.click(200, 300)  # sayfaya tıklamak paneli kapatmamalı
 seek(3)

@@ -27,13 +27,13 @@ class TestActivity : public QObject {
 
   void recognisesGames() {
     QVERIFY(ActivityWatcher::isGame({"/home/a/.steam/ubuntu12_32/reaper", "SteamLaunch", "AppId=108600", "--", "x"}));
-    QVERIFY(ActivityWatcher::isGame({"/usr/bin/gamescope", "-f", "--", "oyun"}));
     QVERIFY(ActivityWatcher::isGame({"/usr/bin/python3", "/usr/share/lutris/bin/lutris-wrapper", "Oyun"}));
     QVERIFY(ActivityWatcher::isGame({"/usr/lib/jvm/bin/java", "-Xmx4G", "net.minecraft.client.main.Main"}));
   }
   void ignoresTools() {
     QVERIFY(!ActivityWatcher::isGame({"/home/a/.steam/ubuntu12_32/reaper", "SteamLaunch", "AppId=404790", "--", "godot"}));
     QVERIFY(!ActivityWatcher::isGame({"/home/a/.steam/ubuntu12_32/steam", "-silent"}));
+    QVERIFY(!ActivityWatcher::isGame({"gamescope", "-W", "1280", "--", "bash", "-c", "deneme"}));
     QVERIFY(!ActivityWatcher::isGame({"/usr/bin/grep", "-r", "SteamLaunch"}));
     QVERIFY(!ActivityWatcher::isGame({"/usr/bin/java", "-jar", "sunucu.jar"}));
     QVERIFY(!ActivityWatcher::isGame({}));

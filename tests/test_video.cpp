@@ -252,6 +252,51 @@ class TestVideo : public QObject {
     QTRY_COMPARE(calls().size(), 1);
     QVERIFY(calls().at(0).contains("*10-20"));
   }
+  void subtitlesOnly() {
+    QCOMPARE(b_->addVideo("https://video.test/1", "", "subs", "now"), QString());
+    QTRY_COMPARE(state(), "done");
+    QVERIFY(calls().at(0).contains("--skip-download") && calls().at(0).contains("--convert-subs\tsrt"));
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), QString("Örnek video.tr.srt"));
+    QCOMPARE(QDir(tmp_->filePath("in/Video")).entryList(QDir::Files | QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).size(), 2);
+  }
+  void oneSubtitleLanguageIsEnough() {
+    b_->addVideo("https://video.test/ingilizce", "", "subs", "now");
+    QTRY_COMPARE(state(), "done");
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), QString("Örnek video.en.srt"));
+  }
+  void missingSubtitlesAreExplained() {
+    b_->addVideo("https://video.test/altyazisiz", "", "subs", "now");
+    QTRY_COMPARE(state(), "error");
+    QVERIFY(detail().contains(QString("altyazı yok")));
+  }
+  void recognisesPlaylists() {
+    QVERIFY(b_->isPlaylist("https://www.youtube.com/playlist?list=PL1") && b_->isOnlyPlaylist("https://www.youtube.com/playlist?list=PL1"));
+    QVERIFY(b_->isPlaylist("https://www.youtube.com/watch?v=a&list=PL1") && !b_->isOnlyPlaylist("https://www.youtube.com/watch?v=a&list=PL1"));
+    QVERIFY(b_->isPlaylist("https://soundcloud.com/biri/sets/album"));
+    for (const char* no : {"https://www.youtube.com/watch?v=a", "https://www.youtube.com/watch?v=a&list=RDa", "https://ornek.com/playlist?list=1", ""})
+      QVERIFY2(!b_->isPlaylist(no), no);
+  }
+  void readsAndDownloadsPlaylist() {
+    b_->readPlaylist("https://www.youtube.com/playlist?list=PL1");
+    QVERIFY(b_->playlist()->loading());
+    QTRY_VERIFY(!b_->playlist()->loading());
+    QCOMPARE(b_->playlist()->error(), QString());
+    QCOMPARE(b_->playlist()->entries().size(), 3);  // gizli video ve http olmayan adres elenir
+    QCOMPARE(b_->addPlaylist({true, false, true}, "best", "now"), QString());
+    QCOMPARE(b_->counts()["all"].toInt(), 2);
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 2);
+    const QString all = calls().join("\n");
+    QVERIFY(all.contains("/01 - %(title)") && all.contains("/03 - %(title)") && !all.contains("/02 - "));
+    QCOMPARE(QDir(tmp_->filePath("in/Video")).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
+    QCOMPARE(QDir(tmp_->filePath("in")).entryList(QDir::Files).size(), 0);
+  }
+  void playlistErrorsAreExplained() {
+    b_->readPlaylist("https://www.youtube.com/playlist?list=ag");
+    QTRY_VERIFY(!b_->playlist()->loading());
+    QVERIFY(b_->playlist()->error().contains(QString("Bağlantı")));
+    b_->playlist()->parse("{}");
+    QVERIFY(b_->playlist()->error().contains("bulunamad"));
+  }
   void knowsVideoPages() {
     QVERIFY(b_->isVideoPage("https://www.youtube.com/watch?v=x"));
     QVERIFY(b_->isVideoPage("https://youtu.be/x"));

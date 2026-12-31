@@ -72,8 +72,10 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   engine_->resumeInterrupted();
   videos_->start();
   connect(&scheduleTimer_, &QTimer::timeout, this, &Backend::checkSchedule);
-  watcher_ = std::make_unique<ActivityWatcher>();
-  connect(watcher_.get(), &ActivityWatcher::checked, this, &Backend::setActivity);
+  if (!qEnvironmentVariableIsSet("KEPCE_NO_ACTIVITY")) {  // testler bilgisayarın o anki durumundan etkilenmesin
+    watcher_ = std::make_unique<ActivityWatcher>();
+    connect(watcher_.get(), &ActivityWatcher::checked, this, &Backend::setActivity);
+  }
   connect(this, &Backend::summaryChanged, this, &Backend::watchIfNeeded);
   watchIfNeeded();
   scheduleTimer_.start(15000);  // kısa aralık: uykudan uyanınca kaçan zaman hemen yakalansın
@@ -509,7 +511,8 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
   r.title = r.title.simplified().left(200);
   r.userAgent = r.userAgent.simplified().left(500);
   if (r.url.isEmpty()) return kBadLink;
-  if (!QStringList{"best", "1080", "720", "audio"}.contains(r.quality)) return "Bilinmeyen kalite seçimi.";
+  if (!QStringList{"best", "1080", "720", "audio", "subs"}.contains(r.quality)) return "Bilinmeyen kalite seçimi.";
+  if (r.quality == "subs") r.clipStart = r.clipEnd = 0;
   if (r.clipStart < 0 || r.clipEnd < 0 || (r.clipEnd > 0 && r.clipEnd <= r.clipStart)) return "Bitiş, başlangıçtan sonra olmalı.";
   const QDateTime startAt = nextTime(when);
   if (!startAt.isValid() && !QStringList{"now", "later", "window"}.contains(when)) return kBadTime;
@@ -518,7 +521,8 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
     return {};
   }
   try {
-    const auto folder = folderFor(r.quality == "audio" ? "a.mp3" : "a.mp4", "");
+    auto folder = folderFor(r.quality == "audio" ? "a.mp3" : "a.mp4", "");
+    if (!r.subfolder.isEmpty()) folder /= sanitizeFilename(r.subfolder.toStdString());
     const qint64 id = engine_->reserveId();
     if (when == "now") freed_.insert(id);
     setStartTime(id, startAt);
@@ -527,6 +531,26 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
     if (later) videos_->pause(id);
   } catch (const std::exception& e) {
     return "İndirme kaydedilemedi: " + QString::fromUtf8(e.what());
+  }
+  return {};
+}
+
+void Backend::readPlaylist(const QString& url) { playlist_.read(cleanUrl(url)); }
+bool Backend::isPlaylist(const QString& url) const { return PlaylistReader::isPlaylist(cleanUrl(url)); }
+bool Backend::isOnlyPlaylist(const QString& url) const { return PlaylistReader::isOnlyPlaylist(cleanUrl(url)); }
+
+QString Backend::addPlaylist(const QVariantList& chosen, const QString& quality, const QString& when) {
+  const QVariantList entries = playlist_.entries();
+  for (qsizetype i = 0; i < entries.size() && i < chosen.size(); ++i) {
+    if (!chosen[i].toBool()) continue;
+    const QVariantMap e = entries[i].toMap();
+    VideoRequest request;
+    request.url = e["url"].toString();
+    request.title = e["title"].toString();
+    request.quality = quality;
+    request.subfolder = playlist_.title();
+    request.number = static_cast<int>(i) + 1;
+    if (const QString error = addVideo(std::move(request), when); !error.isEmpty()) return error;
   }
   return {};
 }
