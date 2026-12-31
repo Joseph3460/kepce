@@ -55,6 +55,7 @@ class Engine {
   void resumeInterrupted();  // önceki açılıştan yarım kalanlar
   void restart(int64_t id);  // baştan indirir
   void refreshUrl(int64_t id, std::string url);
+  void setFinalPath(int64_t id, std::filesystem::path path);  // bitmiş dosyanın yeni yeri; dosyayı taşımaz
   void remove(int64_t id, bool deletePart);  // bitmiş dosyaya dokunmaz
   void setRateLimit(int64_t bytesPerSec);    // 0: sınırsız
   void setMaxActive(int count);              // aynı anda inecek dosya; 0: sınırsız

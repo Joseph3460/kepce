@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include <cerrno>
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusError>
@@ -19,6 +20,7 @@
 
 #include "filename.h"
 #include "text.h"
+#include "sysfile.h"
 
 using namespace kepce;
 
@@ -800,6 +802,26 @@ QString Backend::watch(qint64 id) {
   if (url.isEmpty()) return "Oynatıcı için bağlantı açılamadı.";
   if (!video) engine_->watch(id, 0);
   return QProcess::startDetached(player, {url}) ? QString() : "Oynatıcı açılamadı.";
+}
+
+QString Backend::rename(qint64 id, const QString& name) {
+  const DownloadInfo* info = model_.find(id);
+  if (!info || info->state != State::Finished) return "Yalnızca biten indirmelerin adı değiştirilebilir.";
+  const std::filesystem::path from = info->finalPath;
+  if (!QFileInfo::exists(qs(from.string()))) return kFileGone;
+  QString wanted = name.trimmed();
+  const QString suffix = QFileInfo(qs(from.string())).suffix();
+  if (!suffix.isEmpty() && wanted.endsWith("." + suffix, Qt::CaseInsensitive)) wanted.chop(suffix.size() + 1);
+  if (wanted.trimmed().isEmpty()) return "Bir ad yaz.";
+  wanted.replace('/', '-').replace('\\', '-');
+  if (!suffix.isEmpty()) wanted += "." + suffix;
+  const std::filesystem::path to = from.parent_path() / sanitizeFilename(wanted.toStdString());
+  if (to == from) return {};
+  if (const int error = sys::renameNoReplace(from, to))
+    return error == EEXIST ? "Bu klasörde aynı adda bir dosya var." : "Dosyanın adı değiştirilemedi.";
+  history_->moved(qs(from.string()), qs(to.string()));
+  videos_->contains(id) ? videos_->setFinalPath(id, to) : engine_->setFinalPath(id, to);
+  return {};
 }
 
 QString Backend::openFile(qint64 id) {

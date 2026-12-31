@@ -19,6 +19,7 @@ class History {
   bool isNew() const { return isNew_; }  // dosya hiç yoktu
   void add(const Entry& entry);
   void clear();
+  void moved(const QString& from, const QString& to);  // dosyanın adı değişti
   const Entry* find(const QString& key) const;                    // en yenisi; yoksa nullptr
   const Entry* findFile(const QString& name, qint64 size) const;  // adresi değişmiş aynı dosya
   // {title, count, sizeText, categories: [{name, count, sizeText, share}], sites: aynısı}

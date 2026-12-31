@@ -46,6 +46,7 @@ class VideoJobs : public QObject {
   void pause(qint64 id, kepce::State target = kepce::State::Paused);  // veya Scheduled
   void resume(qint64 id);
   void restart(qint64 id);
+  void setFinalPath(qint64 id, const std::filesystem::path& path);  // bitmiş dosyanın yeni yeri
   void remove(qint64 id);  // yarım dosyaları siler, bitmiş dosyaya dokunmaz
   void setRateLimit(qint64 bytesPerSecPerJob);  // değişirse süren işler yeniden başlar
   int running() const;

@@ -51,6 +51,33 @@ class TestHistory : public QObject {
     QVERIFY(b_->previousDownload(url("size=11")).isEmpty());
     QVERIFY(b_->previousDownload("bozuk").isEmpty());
   }
+  void renamesFinishedFile() {
+    finish("size=10&n=1", "eski.pdf");
+    finish("size=10&n=2", "var.pdf");
+    const auto name = [&](int r) { return b_->downloads()->index(r, 0).data(DownloadModel::NameRole).toString(); };
+    const QString folder = QFileInfo(b_->previousDownload(url("size=10&n=1"))["path"].toString()).path();
+    QVERIFY(b_->rename(id(1), "var").contains("aynı adda"));
+    QVERIFY(!b_->rename(id(1), "  ").isEmpty());
+    QCOMPARE(b_->rename(id(1), "Ders 1/2: çalışma.pdf"), QString());
+    QTRY_VERIFY(name(1).startsWith("Ders 1-2") && name(1).endsWith("çalışma.pdf"));
+    QVERIFY(QFile::exists(folder + "/" + name(1)));
+    QVERIFY(!QFile::exists(folder + "/eski.pdf"));
+    b_.reset();
+    open();  // ad kalıcı
+    QVERIFY(name(1).startsWith("Ders 1-2"));
+    QVERIFY(b_->previousDownload(url("size=10&n=1"))["exists"].toBool());
+    QVERIFY(QFile::remove(folder + "/" + name(1)));
+    QVERIFY(b_->rename(id(1), "yeni").contains("yerinde yok"));
+  }
+  void renamesFinishedVideo() {
+    b_->addVideo("https://video.test/1", "", "best", "now");
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 1);
+    QCOMPARE(b_->rename(id(), "Bölüm 5"), QString());
+    b_.reset();
+    open();
+    QCOMPARE(b_->downloads()->index(0, 0).data(DownloadModel::NameRole).toString(), QString("Bölüm 5.mp4"));
+    QVERIFY(QFile::exists(tmp_->filePath("in/Video/Bölüm 5.mp4")));
+  }
   void videoQualityAndClipMatter() {
     b_->addVideo("https://video.test/1", "", "best", "now");
     QTRY_COMPARE(b_->counts()["done"].toInt(), 1);

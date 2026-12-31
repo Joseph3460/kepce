@@ -22,6 +22,7 @@ QQC2.ItemDelegate {
     signal removeRequested(var id, string name, string status)
     signal refreshRequested(var id, string name)
     signal scheduleRequested(var id, string name)
+    signal renameRequested(var id, string name)
     signal phoneRequested(var id)
     signal checkRequested(var id)
     signal message(string text)
@@ -179,6 +180,12 @@ QQC2.ItemDelegate {
 
     QQC2.Menu {
         id: menu
+        QQC2.MenuItem {
+            text: "Yeniden adlandır…"
+            icon.name: "edit-rename"
+            enabled: item.status === "done"
+            onTriggered: item.renameRequested(item.downloadId, item.name)
+        }
         QQC2.MenuItem {
             text: "Linki kopyala"
             icon.name: "edit-copy"

@@ -224,6 +224,7 @@ Kirigami.ApplicationWindow {
                         onCheckRequested: id => checkDialog.ask(id)
                         onPhoneRequested: id => phoneDialog.ask(id)
                         onScheduleRequested: (id, name) => scheduleDialog.ask(id, name)
+                        onRenameRequested: (id, name) => renameDialog.ask(id, name)
                         onMessage: text => root.tell(text)
                     }
 
@@ -274,6 +275,7 @@ Kirigami.ApplicationWindow {
     RefreshDialog { id: refreshDialog }
     RemoveDialog { id: removeDialog }
     ScheduleDialog { id: scheduleDialog }
+    RenameDialog { id: renameDialog }
     HoursDialog { id: hoursDialog }
     PhoneDialog { id: phoneDialog }
     SummaryDialog { id: summaryDialog }

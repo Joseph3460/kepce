@@ -151,6 +151,8 @@ class Backend : public QObject {
   Q_INVOKABLE void remove(qint64 id, bool trashFile);
   Q_INVOKABLE void clearFinished(int category);  // yalnızca listeden; dosyalara dokunmaz
   Q_INVOKABLE QString watch(qint64 id);  // inerken oynatıcıda açar; sorun varsa metni
+  // Bitmiş dosyanın adını değiştirir; uzantı korunur. Olmazsa nedenini döner.
+  Q_INVOKABLE QString rename(qint64 id, const QString& name);
   Q_INVOKABLE QString openFile(qint64 id);
   Q_INVOKABLE QString openFolder(qint64 id);  // dosya yerinde değilse nedenini döner
   Q_INVOKABLE QString openExtensionFolder() const;

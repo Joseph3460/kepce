@@ -5,7 +5,9 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QFileInfo>
 #include <QLocale>
+#include <QSaveFile>
 #include <QUrl>
 #include <algorithm>
 #include <map>
@@ -15,6 +17,12 @@
 
 namespace {
 QString sizeOf(qint64 bytes) { return QString::fromStdString(kepce::sizeText(static_cast<double>(bytes))); }
+
+QByteArray lineOf(const History::Entry& e) {
+  return "\n" + QJsonDocument(QJsonObject{{"zaman", e.time.toString(Qt::ISODate)}, {"ozet", e.key}, {"ad", e.name}, {"yol", e.path},
+                                          {"site", e.site}, {"boyut", e.size}, {"tur", e.category}})
+                    .toJson(QJsonDocument::Compact);
+}
 }  // namespace
 
 History::History(const QString& path) : path_(path) {
@@ -34,9 +42,23 @@ void History::add(const Entry& e) {
   entries_.push_back(e);
   QFile f(path_);
   if (!f.open(QIODevice::Append, QFile::ReadOwner | QFile::WriteOwner)) return;
-  f.write("\n" + QJsonDocument(QJsonObject{{"zaman", e.time.toString(Qt::ISODate)}, {"ozet", e.key}, {"ad", e.name}, {"yol", e.path},
-                                          {"site", e.site}, {"boyut", e.size}, {"tur", e.category}})
-                     .toJson(QJsonDocument::Compact));
+  f.write(lineOf(e));
+}
+
+void History::moved(const QString& from, const QString& to) {
+  bool changed = false;
+  for (Entry& e : entries_) {
+    if (e.path != from) continue;
+    e.path = to;
+    e.name = QFileInfo(to).fileName();
+    changed = true;
+  }
+  if (!changed) return;
+  QSaveFile f(path_);
+  if (!f.open(QIODevice::WriteOnly)) return;
+  f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+  for (const Entry& e : entries_) f.write(lineOf(e));
+  f.commit();
 }
 
 void History::clear() {

@@ -580,6 +580,13 @@ void VideoJobs::restart(qint64 id) {
   start();
 }
 
+void VideoJobs::setFinalPath(qint64 id, const std::filesystem::path& path) {
+  Job& job = jobs_.at(id);
+  job.info.finalPath = path;
+  job.info.name = path.filename().string();
+  setState(job, job.info.state);
+}
+
 void VideoJobs::remove(qint64 id) {
   Job& job = jobs_.at(id);
   stop(job);

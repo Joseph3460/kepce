@@ -953,6 +953,15 @@ void Engine::refreshUrl(int64_t id, std::string url) {
   impl_->postTo(id, [impl = impl_.get(), url = std::move(url)](Task& t) { impl->refreshUrl(t, url); });
 }
 
+void Engine::setFinalPath(int64_t id, std::filesystem::path path) {
+  impl_->postTo(id, [impl = impl_.get(), path = std::move(path)](Task& t) {
+    if (t.record.state != State::Finished) return;
+    t.record.finalPath = path;
+    impl->save(t);
+    impl->publish(t);
+  });
+}
+
 void Engine::remove(int64_t id, bool deletePart) {
   impl_->post([impl = impl_.get(), id, deletePart] { impl->remove(id, deletePart); });
 }

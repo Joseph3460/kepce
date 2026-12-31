@@ -237,6 +237,18 @@ int main(int argc, char** argv) {
   check(backend.downloads()->rowCount() == 7, "Bozuk link eklenmedi");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
+  if (QQuickItem* line = find("QQuickItemDelegate", "name", "ders-kaydi.mp4")) {
+    QTest::mouseClick(window, Qt::RightButton, {}, line->mapToScene({200, 20}).toPoint());
+    shot("23-sag-tik");
+    if (QQuickItem* entry = find("QQuickMenuItem", "text", "Yeniden adlandır…"))
+      QTest::mouseClick(window, Qt::LeftButton, {}, entry->mapToScene({entry->width() / 2, entry->height() / 2}).toPoint());
+    QTest::qWait(600);
+    for (const char c : std::string("Ders 5")) QTest::keyClick(window, c);
+    shot("24-yeniden-adlandir");
+    QTest::keyClick(window, Qt::Key_Return);
+  }
+  check(QTest::qWaitFor([&] { return find("QQuickItemDelegate", "name", "Ders 5.mp4") != nullptr; }, 3000), "Sağ tıkla yeniden adlandırıldı");
+  QTest::qWait(400);
   const int before = backend.downloads()->rowCount();
   click("Bitenleri temizle");
   shot("22-temizle");

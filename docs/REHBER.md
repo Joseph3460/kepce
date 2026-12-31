@@ -207,6 +207,7 @@ Sol menünün altındaki **Aylık özet**, o ay kaç dosya ve ne kadar veri indi
 
 ### Açma ve kaldırma
 
+- **Yeniden adlandır:** satıra sağ tıkla → **Yeniden adlandır…**, yeni adı yaz, Enter'a bas. Klasördeki dosyanın adı da değişir; `.mp4` gibi uzantı korunur.
 - **Aç** dosyayı, **Klasör** bulunduğu yeri açar. Dosya silinmiş veya taşınmışsa uyarı çıkar.
 - Çarpı, indirmeyi listeden kaldırır. Dosyayı da silmek istersen **Dosyayı da çöp kutusuna taşı**'yı işaretle.
 
