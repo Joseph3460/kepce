@@ -40,7 +40,8 @@ web = subprocess.Popen([sys.executable, "-u", "-m", "http.server", "0", "--bind"
 web_base = "http://127.0.0.1:" + web.stdout.readline().split(" port ")[1].split()[0]
 
 prefs = {"browser.download.folderList": 2, "browser.download.dir": str(down), "marionette.port": 28282, "app.update.enabled": False,
-         "browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "browser.aboutwelcome.enabled": False}
+         "browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "browser.aboutwelcome.enabled": False, "browser.startup.page": 0,
+         "browser.startup.homepage": "about:blank", "browser.newtabpage.enabled": False}
 (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
 firefox = subprocess.Popen([r"C:\Program Files\Mozilla Firefox\firefox.exe", "--headless", "--marionette", "--no-remote", "--profile", profile])
 m = Marionette(28282)
