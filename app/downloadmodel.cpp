@@ -90,9 +90,11 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
       if (i.state == State::Finished) return 1.0;
       return i.size > 0 ? static_cast<double>(i.downloaded) / static_cast<double>(i.size) : -1.0;
     case DetailRole:
-      if (maybeOutdated(i))
-        return updateLabel_.isEmpty() ? "Video indirilemedi. Site değişmiş olabilir; birkaç gün sonra yeniden dene."
-                                      : "Video indirilemedi. Video indirici eskimiş olabilir.";
+      if (maybeOutdated(i)) {
+        if (!updateLabel_.isEmpty()) return "Video indirilemedi. Video indirici eskimiş olabilir.";
+        // İndirici zaten güncel; "yt-dlp'yi güncelle" demenin yararı yok. Daha belirli açıklama varsa o kalır.
+        if (i.note.starts_with("Video indirilemedi")) return "Video indirilemedi. Site değişmiş olabilir; birkaç gün sonra yeniden dene.";
+      }
       return i.state == State::Scheduled && scheduleText_ ? scheduleText_(i.id) : detail(i);
     case FixRole: return maybeOutdated(i) && !updateLabel_.isEmpty() ? QString("update") : fixFor(i);
     case IconRole: return iconFor(categoryOf(i));

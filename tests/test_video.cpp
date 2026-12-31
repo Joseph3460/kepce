@@ -382,6 +382,20 @@ class TestVideo : public QObject {
       return f.open(QIODevice::ReadOnly) && f.readAll() == "2027.01.05";
     }());
   }
+  void currentToolKeepsSpecificReason() {
+    TestServer server;
+    oldTool(server, "ok");
+    QFile version(tmp_->filePath("surum"));
+    QVERIFY(version.open(QIODevice::WriteOnly));
+    version.write("2027.01.05");  // zaten güncel
+    version.close();
+    b_->addVideo("https://video.test/desteksiz", "", "best");
+    QTRY_COMPARE(state(), "error");
+    QTRY_VERIFY(!server.log().isEmpty());
+    QTest::qWait(500);
+    QCOMPARE(fix(), "retry");
+    QVERIFY2(detail().contains("bulunamadı"), qPrintable(detail()));
+  }
   void loginErrorDoesNotSuggestUpdate() {
     TestServer server;
     oldTool(server, "ok");

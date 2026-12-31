@@ -21,7 +21,7 @@ QString ToolUpdater::target() {
 bool ToolUpdater::supported() {
   if (qEnvironmentVariableIsSet("KEPCE_YTDLP_RELEASES")) return true;  // testler
 #ifdef _WIN32
-  return QFileInfo(target()).isWritable();
+  return !qEnvironmentVariableIsSet("KEPCE_YTDLP") && QFileInfo(target()).isWritable();  // başkasının yt-dlp'sine dokunma
 #else
   return false;
 #endif
