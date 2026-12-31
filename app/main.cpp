@@ -135,9 +135,9 @@ int main(int argc, char** argv) {
     showWindow(window);
     openLinks(window, links);
   });
-  QObject::connect(backend.get(), &Backend::browserDownloadStarted, &tray, [&](const QString& name) {
+  QObject::connect(backend.get(), &Backend::browserDownloadStarted, &tray, [&](const QString& name, const QString& note) {
     notified = 0;
-    tray.showMessage("İndiriliyor", name, icon);
+    tray.showMessage("İndiriliyor", note.isEmpty() ? name : name + "\n" + note, icon);
   });
 
   openLinks(window, urls);

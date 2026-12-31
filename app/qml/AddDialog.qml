@@ -13,6 +13,7 @@ Kirigami.Dialog {
     readonly property bool isPlaylist: Backend.isPlaylist(urlField.text)
     readonly property bool onlyPlaylist: Backend.isOnlyPlaylist(urlField.text)
     readonly property bool wholeList: isPlaylist && (onlyPlaylist || listBox.checked)
+    property var previous: ({})  // daha önce indiyse bilgisi; bir kez uyarılır
     signal playlistRequested(string url, string quality, string when)
     readonly property string shownName: nameField.text || Backend.suggestedName(urlField.text)
 
@@ -21,6 +22,8 @@ Kirigami.Dialog {
         nameField.text = "";
         chosenFolder = "";
         errorMessage.text = "";
+        previous = {};
+        ruleBox.checked = false;
         listBox.checked = false;
         clipBox.checked = false;
         clipFrom.text = clipTo.text = "";
@@ -45,8 +48,15 @@ Kirigami.Dialog {
             errorMessage.text = "Bölümün başını veya sonunu yaz.";
             return;
         }
+        const from = clipBox.visible && clipBox.checked ? clipFrom.text : "";
+        const to = clipBox.visible && clipBox.checked ? clipTo.text : "";
+        if (!previous.name) {
+            previous = Backend.previousDownload(urlField.text, isVideo ? qualityBox.currentValue : "", from, to);
+            if (previous.name) return;
+        }
+        if (ruleBox.visible && ruleBox.checked) Backend.setFolderRule(Backend.siteOf(urlField.text), chosenFolder);
         errorMessage.text = isVideo ? Backend.addVideo(urlField.text, "", qualityBox.currentValue, when,
-                                                       clipBox.visible && clipBox.checked ? clipFrom.text : "", clipBox.visible && clipBox.checked ? clipTo.text : "")
+                                                       from, to)
                                     : Backend.add(urlField.text, nameField.text, chosenFolder, when);
         if (!errorMessage.text) close();
     }
@@ -57,7 +67,7 @@ Kirigami.Dialog {
     standardButtons: Kirigami.Dialog.NoButton
     customFooterActions: [
         Kirigami.Action {
-            text: dialog.wholeList ? "Videoları göster" : whenBox.currentValue === "now" ? "İndir" : whenBox.currentValue === "later" ? "Listeye ekle" : "Zamanla"
+            text: dialog.previous.name ? "Yine de indir" : dialog.wholeList ? "Videoları göster" : whenBox.currentValue === "now" ? "İndir" : whenBox.currentValue === "later" ? "Listeye ekle" : "Zamanla"
             icon.name: whenBox.currentValue === "now" ? "download" : whenBox.currentValue === "later" ? "list-add" : "clock"
             enabled: urlField.text.trim() !== ""
             onTriggered: dialog.submit()
@@ -73,6 +83,23 @@ Kirigami.Dialog {
             type: Kirigami.MessageType.Error
             visible: text !== ""
         }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: !!dialog.previous.name
+            text: dialog.previous.name ? "Bunu " + dialog.previous.date + " günü indirmiştin: " + dialog.previous.name
+                                         + (dialog.previous.exists ? "" : " (dosya artık yerinde değil)") : ""
+            actions: Kirigami.Action {
+                text: "Dosyayı aç"
+                icon.name: "document-open"
+                visible: dialog.previous.exists === true
+                onTriggered: {
+                    applicationWindow().tell(Backend.openPrevious(urlField.text, dialog.isVideo ? qualityBox.currentValue : "",
+                                                                  clipBox.checked ? clipFrom.text : "", clipBox.checked ? clipTo.text : ""));
+                    dialog.close();
+                }
+            }
+        }
         Kirigami.FormLayout {
             Layout.fillWidth: true
             QQC2.TextField {
@@ -82,10 +109,12 @@ Kirigami.Dialog {
                 placeholderText: "https://…"
                 inputMethodHints: Qt.ImhUrlCharactersOnly
                 onTextEdited: errorMessage.text = ""
+                onTextChanged: dialog.previous = {}
                 onAccepted: dialog.submit()
             }
             QQC2.ComboBox {
                 id: qualityBox
+                onActivated: dialog.previous = {}
                 Kirigami.FormData.label: "Kalite:"
                 visible: dialog.isVideo
                 textRole: "text"
@@ -147,13 +176,18 @@ Kirigami.Dialog {
                 QQC2.Label {
                     Layout.fillWidth: true
                     elide: Text.ElideMiddle
-                    text: dialog.chosenFolder || (dialog.shownName ? Backend.suggestedFolder(dialog.shownName) : Backend.downloadFolder)
+                    text: dialog.chosenFolder || (dialog.shownName ? Backend.suggestedFolder(dialog.shownName, urlField.text) : Backend.downloadFolder)
                 }
                 QQC2.Button {
                     text: "Değiştir"
                     icon.name: "folder-open"
                     onClicked: folderDialog.open()
                 }
+            }
+            QQC2.CheckBox {
+                id: ruleBox
+                visible: !dialog.isVideo && dialog.chosenFolder !== "" && Backend.siteOf(urlField.text) !== ""
+                text: Backend.siteOf(urlField.text) + " sitesinden gelenleri hep buraya indir"
             }
             QQC2.ComboBox {
                 id: whenBox

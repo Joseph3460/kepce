@@ -33,6 +33,12 @@ Kirigami.Dialog {
             checked: Backend.sortIntoFolders
             onToggled: Backend.sortIntoFolders = checked
         }
+        QQC2.Button {
+            Kirigami.FormData.label: "Siteye göre klasör:"
+            text: Backend.folderRules.length ? Backend.folderRules.length + " kural" : "Kural ekle"
+            icon.name: "folder-symbolic"
+            onClicked: rulesDialog.open()
+        }
         QQC2.SpinBox {
             Kirigami.FormData.label: "Aynı anda inecek dosya:"
             from: 1
@@ -83,6 +89,8 @@ Kirigami.Dialog {
             text: "Çoğu site için 8 iyi seçimdir. Yeni eklenen indirmelere uygulanır."
         }
     }
+
+    RulesDialog { id: rulesDialog }
 
     FolderDialog {
         id: folderDialog

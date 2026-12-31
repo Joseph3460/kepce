@@ -33,6 +33,7 @@ class VideoJobs : public QObject {
   ~VideoJobs() override;  // işleri durdurur, sonraki açılışta sürerler
 
   void add(qint64 id, const VideoRequest& request, const QString& folder, bool hold = false);
+  const VideoRequest& request(qint64 id) const { return jobs_.at(id).request; }  // çerezsiz
   bool contains(qint64 id) const { return jobs_.contains(id); }
   qint64 findUnfinished(const VideoRequest& request) const;  // aynısı bitmemişse numarası, yoksa 0
   void pause(qint64 id, kepce::State target = kepce::State::Paused);  // veya Scheduled

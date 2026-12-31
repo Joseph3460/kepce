@@ -7,6 +7,8 @@ import Kepce.Backend
 QQC2.ScrollView {
     id: sidebar
 
+    signal summaryRequested
+
     component Entry: QQC2.ItemDelegate {
         id: entry
         required property string label
@@ -79,6 +81,19 @@ QQC2.ScrollView {
                 highlighted: Backend.downloads.category === index
                 onClicked: Backend.downloads.category = highlighted ? -1 : index
             }
+        }
+
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+        }
+        Entry {
+            label: "Aylık özet"
+            icon.name: "office-chart-bar"
+            count: 0
+            Accessible.name: label
+            onClicked: sidebar.summaryRequested()
         }
     }
 }

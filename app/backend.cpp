@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -50,7 +51,9 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
 
   EngineOptions options;
   options.dbPath = dbPath.toStdString();
-  options.chooseDir = [this](const std::string& name, const std::string& mime) { return folderFor(name, mime); };
+  options.chooseDir = [this](const std::string& name, const std::string& mime, const DownloadRequest& r) {
+    return folderFor(name, mime, {r.url, r.referer});
+  };
   options.onUpdate = [this](const DownloadInfo& info) {
     QMetaObject::invokeMethod(this, [this, info] { apply(info); }, Qt::QueuedConnection);
   };
@@ -62,6 +65,10 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   connect(videos_.get(), &VideoJobs::updated, this, &Backend::apply);
   connect(videos_.get(), &VideoJobs::runningChanged, this, &Backend::shareRateLimit);
   shareRateLimit();
+  history_ = std::make_unique<History>(QFileInfo(dbPath).path() + "/gecmis.jsonl");
+  if (history_->isNew())  // özellikten önce bitenler: tarih olarak dosyanınki
+    for (auto it = model_.all().rbegin(); it != model_.all().rend(); ++it)
+      if (it->state == State::Finished && QFileInfo::exists(qs(it->finalPath.string()))) recordFinished(*it, true);
   QFile times(timesPath_);
   if (times.open(QIODevice::ReadOnly)) {
     const QJsonObject saved = QJsonDocument::fromJson(times.readAll()).object();
@@ -91,7 +98,10 @@ void Backend::apply(const DownloadInfo& info) {
   if (pending_.contains(info.id)) return applyPending(info);
   const State before = model_.apply(info);
   if (before != info.state) {
-    if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
+    if (info.state == State::Finished) {
+      recordFinished(info);
+      emit downloadFinished(info.id, qs(info.name));
+    }
     if (info.state == State::Error)
       emit downloadFailed(info.id, qs(info.name), qs(info.note.empty() ? errorText(info.error, info.httpStatus) : info.note));
   }
@@ -135,12 +145,85 @@ void Backend::loadFolderSettings() {
   std::lock_guard lock(folderMutex_);
   baseFolder_ = downloadFolder().toStdString();
   sortIntoFolders_ = sortIntoFolders();
+  rules_.clear();
+  for (const auto& v : folderRules())
+    rules_.emplace_back(v.toMap()["site"].toString().toStdString(), v.toMap()["folder"].toString().toStdString());
 }
 
-std::filesystem::path Backend::folderFor(const std::string& name, const std::string& mimeType) const {
+std::filesystem::path Backend::folderFor(const std::string& name, const std::string& mimeType,
+                                         const std::vector<std::string>& urls) const {
   std::lock_guard lock(folderMutex_);
+  for (const std::string& url : urls) {
+    const std::string host = QUrl(qs(url)).host().toLower().toStdString();
+    for (const auto& [site, folder] : rules_)
+      if (host == site || host.ends_with("." + site)) return folder;
+  }
   return sortIntoFolders_ ? baseFolder_ / categoryName(kepce::categoryOf(name, mimeType)) : baseFolder_;
 }
+
+QVariantList Backend::folderRules() const { return settings_.value("siteKlasorleri").toList(); }
+
+QString Backend::siteOf(const QString& url) const { return History::siteOf(cleanUrl(url)); }
+
+QString Backend::setFolderRule(const QString& text, const QString& folder) {
+  // "https://www.ornek.com/sayfa" yazılsa da olur.
+  const QString typed = text.trimmed().toLower();
+  QString site = QUrl(typed.contains("://") ? typed : "https://" + typed).host();
+  if (site.startsWith("www.")) site.remove(0, 4);
+  if (!site.contains('.') && site != "localhost") return "Siteyi ornek.com gibi yaz.";
+  const QString path = folder.startsWith("file:") ? QUrl(folder).toLocalFile() : folder;
+  if (!path.isEmpty() && !QDir::isAbsolutePath(path)) return "Geçerli bir klasör seç.";
+  QVariantList rules = folderRules();
+  rules.removeIf([&](const QVariant& v) { return v.toMap()["site"] == site; });
+  if (!path.isEmpty()) rules << QVariantMap{{"site", site}, {"folder", path}};
+  // Özel olan (dl.ornek.com) genelden (ornek.com) önce denensin.
+  std::ranges::stable_sort(rules, [](const QVariant& a, const QVariant& b) {
+    return a.toMap()["site"].toString().size() > b.toMap()["site"].toString().size();
+  });
+  settings_.setValue("siteKlasorleri", rules);
+  loadFolderSettings();
+  emit settingsChanged();
+  return {};
+}
+
+// --- Geçmiş ---
+
+QString Backend::videoVariant(const VideoRequest& r) { return QString("%1 %2-%3").arg(r.quality).arg(r.clipStart).arg(r.clipEnd); }
+
+void Backend::recordFinished(const DownloadInfo& i, bool useFileTime) {
+  if (!history_) return;
+  const QFileInfo file(qs(i.finalPath.string()));
+  const QDateTime now = clock_(), written = file.lastModified();
+  history_->add({useFileTime && written.isValid() && written < now ? written : now,
+                 History::keyOf(qs(i.url), i.video ? videoVariant(videos_->request(i.id)) : QString()), file.fileName(), file.filePath(),
+                 History::siteOf(qs(i.url)), static_cast<qint64>(i.size), static_cast<int>(DownloadModel::categoryOf(i))});
+}
+
+QVariantMap Backend::previousDownload(const QString& text, const QString& quality, const QString& from, const QString& to) const {
+  VideoRequest r;
+  r.quality = quality;
+  r.clipStart = from.trimmed().isEmpty() ? 0 : parseTime(from);
+  r.clipEnd = to.trimmed().isEmpty() ? 0 : parseTime(to);
+  const auto* e = history_->find(History::keyOf(cleanUrl(text), quality.isEmpty() ? QString() : videoVariant(r)));
+  if (!e) return {};
+  return {{"name", e->name}, {"date", QLocale(QLocale::Turkish).toString(e->time.date(), "d MMMM yyyy")}, {"path", e->path},
+          {"exists", QFileInfo::exists(e->path)}};
+}
+
+QString Backend::openPrevious(const QString& url, const QString& quality, const QString& from, const QString& to) {
+  const QString path = previousDownload(url, quality, from, to)["path"].toString();
+  if (!QFileInfo::exists(path)) return "Dosya yerinde değil; taşınmış veya silinmiş olabilir.";
+  return QDesktopServices::openUrl(QUrl::fromLocalFile(path)) ? QString() : "Dosyayı açacak uygulama bulunamadı.";
+}
+
+QVariantMap Backend::monthSummary(int monthsAgo) const {
+  const QDate today = clock_().date(), first = QDate(today.year(), today.month(), 1).addMonths(-std::max(0, monthsAgo));
+  QVariantMap out = history_->month(first);
+  out["hasOlder"] = history_->hasBefore(first);
+  return out;
+}
+
+void Backend::clearHistory() { history_->clear(); }
 
 QString Backend::downloadFolder() const {
   return settings_.value("klasor", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).toString();
@@ -322,9 +405,14 @@ void Backend::applyPending(const DownloadInfo& info) {
   const BrowserReply reply = std::move(pending_[info.id].reply);
   pending_.erase(info.id);
   model_.apply(info);
-  emit browserDownloadStarted(qs(info.name));
+  const auto* before = history_->find(History::keyOf(qs(info.url)));
+  if (!before) before = history_->findFile(qs(info.name), info.size);
+  emit browserDownloadStarted(qs(info.name), before ? "Bunu " + QLocale(QLocale::Turkish).toString(before->time.date(), "d MMMM") + " günü de indirmiştin." : QString());
   reply(info.id, {});
-  if (info.state == State::Finished) emit downloadFinished(info.id, qs(info.name));
+  if (info.state == State::Finished) {
+      recordFinished(info);
+      emit downloadFinished(info.id, qs(info.name));
+    }
   // Devam edilemeyen dosyanın bağlantısı kesilirse inen kısım boşa gider; o sürer.
   if (info.state == State::Downloading && !mayRunNow()) {
     if (info.resumable) return hold(info.id);
@@ -487,7 +575,7 @@ QString Backend::scheduleText(qint64 id) const {
   if (it == times_.end())
     return windowEnabled() ? timeWithSuffix(QTime::fromString(windowStart(), kTime)) + " başlayacak (indirme saatleri)" : "Zamanlandı";
   const qint64 days = clock_().date().daysTo(it->second.date());
-  const QString day = days <= 0 ? "Bugün" : days == 1 ? "Yarın" : it->second.date().toString("d MMMM");
+  const QString day = days <= 0 ? "Bugün" : days == 1 ? "Yarın" : QLocale(QLocale::Turkish).toString(it->second.date(), "d MMMM");
   return day + " " + timeWithSuffix(it->second.time()) + " başlayacak";
 }
 
@@ -521,7 +609,7 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
     return {};
   }
   try {
-    auto folder = folderFor(r.quality == "audio" ? "a.mp3" : "a.mp4", "");
+    auto folder = folderFor(r.quality == "audio" ? "a.mp3" : "a.mp4", "", {r.url.toStdString(), r.referer.toStdString()});
     if (!r.subfolder.isEmpty()) folder /= sanitizeFilename(r.subfolder.toStdString());
     const qint64 id = engine_->reserveId();
     if (when == "now") freed_.insert(id);
@@ -639,4 +727,6 @@ QString Backend::suggestedName(const QString& url) const {
   return clean.isEmpty() ? QString() : qs(pickFilename("", clean.toStdString()));
 }
 
-QString Backend::suggestedFolder(const QString& name) const { return qs(folderFor(name.toStdString(), "").string()); }
+QString Backend::suggestedFolder(const QString& name, const QString& url) const {
+  return qs(folderFor(name.toStdString(), "", {cleanUrl(url).toStdString()}).string());
+}

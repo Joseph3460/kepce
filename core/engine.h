@@ -30,7 +30,7 @@ struct EngineOptions {
   // Ağ iş parçacığında çağrılır; kısa sürmelidir. Engine işlevlerini çağırabilir.
   std::function<void(const DownloadInfo&)> onUpdate;
   // İstekte klasör verilmemişse, dosya adı ve MIME türü öğrenilince sorulur (ağ iş parçacığında).
-  std::function<std::filesystem::path(const std::string& name, const std::string& mimeType)> chooseDir;
+  std::function<std::filesystem::path(const std::string& name, const std::string& mimeType, const DownloadRequest& request)> chooseDir;
   std::vector<std::chrono::milliseconds> retryDelays{
       std::chrono::seconds(2), std::chrono::seconds(4), std::chrono::seconds(8), std::chrono::seconds(16),
       std::chrono::seconds(30)};

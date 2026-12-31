@@ -155,6 +155,7 @@ Kirigami.ApplicationWindow {
             spacing: 0
 
             Sidebar {
+                onSummaryRequested: summaryDialog.open()
                 Layout.fillHeight: true
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 11
             }
@@ -235,6 +236,7 @@ Kirigami.ApplicationWindow {
     ScheduleDialog { id: scheduleDialog }
     HoursDialog { id: hoursDialog }
     PhoneDialog { id: phoneDialog }
+    SummaryDialog { id: summaryDialog }
 
     // Ctrl+V, bir yazı kutusunda değilken doğrudan link ekler.
     Shortcut {

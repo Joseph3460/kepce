@@ -158,6 +158,24 @@ int main(int argc, char** argv) {
   shot("12-bolum");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
+  dialog("openAddDialog", url("size=18874368"));  // kitap.pdf olarak inmişti
+  QTest::qWait(400);
+  click("İndir");
+  shot("17-daha-once");
+  check(backend.downloads()->rowCount() == 7, "Aynı dosyada önce uyarıldı");
+  QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
+  backend.setFolderRule("ornek.com", tmp.filePath("Dersler"));
+  for (QObject* o : window->findChildren<QObject*>())
+    if (QString(o->metaObject()->className()).startsWith("RulesDialog")) QMetaObject::invokeMethod(o, "open");
+  shot("18-kurallar");
+  QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
+  for (QObject* o : window->findChildren<QObject*>())
+    if (QString(o->metaObject()->className()).startsWith("SummaryDialog")) QMetaObject::invokeMethod(o, "open");
+  shot("19-aylik-ozet");
+  QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
   qputenv("KEPCE_YTDLP", TEST_DIR "/fake_ytdlp.py");
   qputenv("FAKE_LOG", tmp.filePath("log").toUtf8());
   dialog("openAddDialog", "https://www.youtube.com/watch?v=a&list=PL1");

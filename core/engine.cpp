@@ -487,7 +487,7 @@ struct Engine::Impl {
     const auto& chooseDir = static_cast<Impl*>(c.impl)->options.chooseDir;
     r.mimeType = c.mimeType;
     try {
-      const auto dir = r.request.dir.empty() && chooseDir ? chooseDir(name, c.mimeType) : r.request.dir;
+      const auto dir = r.request.dir.empty() && chooseDir ? chooseDir(name, c.mimeType, r.request) : r.request.dir;
       t.file = std::make_shared<PartFile>(PartFile::create(dir, name, size));
     } catch (const std::system_error& e) {
       c.verdict = fileErrorCode(e);

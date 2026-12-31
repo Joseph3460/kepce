@@ -2,7 +2,7 @@ find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Qml Quick QuickControl
 set(CMAKE_AUTOMOC ON)
 
 add_library(kepce-ui STATIC backend.cpp backend.h downloadmodel.cpp downloadmodel.h ipc.cpp ipc.h browsers.cpp browsers.h videojobs.cpp videojobs.h
-            activity.cpp activity.h phoneshare.cpp phoneshare.h playlist.cpp playlist.h)
+            activity.cpp activity.h phoneshare.cpp phoneshare.h playlist.cpp playlist.h history.cpp history.h)
 target_include_directories(kepce-ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kepce-ui PUBLIC kepce-core Qt6::Core Qt6::Gui Qt6::DBus Qt6::Network)
 
@@ -13,7 +13,7 @@ qt_policy(SET QTP0001 NEW)
 qt_policy(SET QTP0004 NEW)
 set(KEPCE_QML qml/Main.qml qml/Sidebar.qml qml/DownloadDelegate.qml qml/AddDialog.qml qml/RefreshDialog.qml
     qml/ProgressLine.qml qml/RemoveDialog.qml qml/SettingsDialog.qml
-    qml/TimePicker.qml qml/ScheduleDialog.qml qml/HoursDialog.qml qml/PhoneDialog.qml qml/QrCode.qml qml/PlaylistDialog.qml)
+    qml/TimePicker.qml qml/ScheduleDialog.qml qml/HoursDialog.qml qml/PhoneDialog.qml qml/QrCode.qml qml/PlaylistDialog.qml qml/SummaryDialog.qml qml/RulesDialog.qml)
 foreach(file ${KEPCE_QML})
   get_filename_component(name ${file} NAME)
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${name})

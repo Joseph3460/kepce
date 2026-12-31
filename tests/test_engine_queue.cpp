@@ -82,7 +82,7 @@ class TestEngineQueue : public QObject {
     b.engine.reset();
     EngineOptions o;
     o.dbPath = b.tmp.filePath("db/k.db").toStdString();
-    o.chooseDir = [&](const std::string& name, const std::string& mime) {
+    o.chooseDir = [&](const std::string& name, const std::string& mime, const kepce::DownloadRequest&) {
       return b.out() / categoryName(categoryOf(name, mime));
     };
     b.engine = std::make_unique<Engine>(o);

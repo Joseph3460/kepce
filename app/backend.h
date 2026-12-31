@@ -13,6 +13,7 @@
 
 #include "downloadmodel.h"
 #include "activity.h"
+#include "history.h"
 #include "phoneshare.h"
 #include "playlist.h"
 #include "videojobs.h"
@@ -41,6 +42,7 @@ class Backend : public QObject {
   Q_PROPERTY(QString windowEnd READ windowEnd NOTIFY settingsChanged)
   Q_PROPERTY(QString windowText READ windowText NOTIFY settingsChanged)
   Q_PROPERTY(PhoneShare* phone READ phone CONSTANT)
+  Q_PROPERTY(QVariantList folderRules READ folderRules NOTIFY settingsChanged)  // {site, folder}
   Q_PROPERTY(PlaylistReader* playlist READ playlist CONSTANT)
   // Oyun veya görüşme sırasında yavaşlama. slowReason: yavaşlatılmışsa nedeni, yoksa boş.
   Q_PROPERTY(bool smartSpeed READ smartSpeed WRITE setSmartSpeed NOTIFY settingsChanged)
@@ -68,6 +70,16 @@ class Backend : public QObject {
   void setConnections(int count);
   qint64 rateLimit() const;
   PhoneShare* phone() { return &phone_; }
+  QVariantList folderRules() const;
+  // Bu siteden gelenler hep bu klasöre iner; boş klasör kuralı siler. Sorun varsa metni döner.
+  Q_INVOKABLE QString setFolderRule(const QString& site, const QString& folder);
+  Q_INVOKABLE QString siteOf(const QString& url) const;
+  // Aynısı daha önce indiyse {name, date, path, exists}, yoksa boş.
+  Q_INVOKABLE QVariantMap previousDownload(const QString& url, const QString& quality = {}, const QString& from = {},
+                                           const QString& to = {}) const;
+  Q_INVOKABLE QString openPrevious(const QString& url, const QString& quality = {}, const QString& from = {}, const QString& to = {});
+  Q_INVOKABLE QVariantMap monthSummary(int monthsAgo) const;  // bkz. History::month, ek olarak hasOlder
+  Q_INVOKABLE void clearHistory();
   PlaylistReader* playlist() { return &playlist_; }
   Q_INVOKABLE void readPlaylist(const QString& url);
   // chosen: playlist.entries ile aynı sırada true/false
@@ -126,10 +138,10 @@ class Backend : public QObject {
   Q_INVOKABLE QString clipboardUrl() const;  // panoda link yoksa boş
   Q_INVOKABLE void copyText(const QString& text) const;
   Q_INVOKABLE QString suggestedName(const QString& url) const;
-  Q_INVOKABLE QString suggestedFolder(const QString& name) const;
+  Q_INVOKABLE QString suggestedFolder(const QString& name, const QString& url = {}) const;
 
  signals:
-  void browserDownloadStarted(const QString& name);
+  void browserDownloadStarted(const QString& name, const QString& note = {});  // note: ek bilgi
   void summaryChanged();
   void settingsChanged();
   void slowChanged();
@@ -144,8 +156,11 @@ class Backend : public QObject {
   };
   void apply(const kepce::DownloadInfo& info);
   void applyPending(const kepce::DownloadInfo& info);
+  void recordFinished(const kepce::DownloadInfo& info, bool useFileTime = false);
+  static QString videoVariant(const VideoRequest& request);
   void reject(qint64 id, const QString& reason);
-  std::filesystem::path folderFor(const std::string& name, const std::string& mimeType) const;  // her iş parçacığından
+  std::filesystem::path folderFor(const std::string& name, const std::string& mimeType,
+                                  const std::vector<std::string>& urls = {}) const;  // her iş parçacığından
   void loadFolderSettings();
   void shareRateLimit();
   bool slowed() const;
@@ -166,6 +181,7 @@ class Backend : public QObject {
   std::map<qint64, Pending> pending_;  // tarayıcının yanıtını beklediği indirmeler
   QTimer summaryTimer_, scheduleTimer_;
   PhoneShare phone_;
+  std::unique_ptr<History> history_;
   PlaylistReader playlist_;
   std::unique_ptr<ActivityWatcher> watcher_;
   ActivityWatcher::Activity activity_ = ActivityWatcher::None;
@@ -178,6 +194,7 @@ class Backend : public QObject {
   mutable std::mutex folderMutex_;
   std::filesystem::path baseFolder_;
   bool sortIntoFolders_ = true;
+  std::vector<std::pair<std::string, std::filesystem::path>> rules_;  // folderMutex_ korur
   std::unique_ptr<VideoJobs> videos_;
   std::unique_ptr<kepce::Engine> engine_;  // en son kurulur, en önce yıkılır
 };
