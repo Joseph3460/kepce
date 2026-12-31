@@ -13,6 +13,7 @@
 
 #include "downloadmodel.h"
 #include "activity.h"
+#include "filechecker.h"
 #include "history.h"
 #include "phoneshare.h"
 #include "playlist.h"
@@ -43,6 +44,10 @@ class Backend : public QObject {
   Q_PROPERTY(QString windowText READ windowText NOTIFY settingsChanged)
   Q_PROPERTY(PhoneShare* phone READ phone CONSTANT)
   Q_PROPERTY(QVariantList folderRules READ folderRules NOTIFY settingsChanged)  // {site, folder}
+  Q_PROPERTY(FileChecker* checker READ checker CONSTANT)
+  // Son indirme de bitince bilgisayarı kapatır. Kalıcı değildir; shutdownIn geri sayımdaki saniye, yoksa 0.
+  Q_PROPERTY(bool shutdownWhenDone READ shutdownWhenDone WRITE setShutdownWhenDone NOTIFY shutdownChanged)
+  Q_PROPERTY(int shutdownIn READ shutdownIn NOTIFY shutdownChanged)
   Q_PROPERTY(PlaylistReader* playlist READ playlist CONSTANT)
   // Oyun veya görüşme sırasında yavaşlama. slowReason: yavaşlatılmışsa nedeni, yoksa boş.
   Q_PROPERTY(bool smartSpeed READ smartSpeed WRITE setSmartSpeed NOTIFY settingsChanged)
@@ -70,6 +75,14 @@ class Backend : public QObject {
   void setConnections(int count);
   qint64 rateLimit() const;
   PhoneShare* phone() { return &phone_; }
+  static constexpr int kShutdownDelay = 60;  // saniye
+  FileChecker* checker() { return &checker_; }
+  Q_INVOKABLE QString checkFile(qint64 id);
+  bool shutdownWhenDone() const { return shutdownWhenDone_; }
+  void setShutdownWhenDone(bool on);
+  int shutdownIn() const { return shutdownIn_; }
+  void setPowerOff(std::function<void()> powerOff) { powerOff_ = std::move(powerOff); }  // testler için
+  void shutdownTick();  // saniyede bir
   QVariantList folderRules() const;
   // Bu siteden gelenler hep bu klasöre iner; boş klasör kuralı siler. Sorun varsa metni döner.
   Q_INVOKABLE QString setFolderRule(const QString& site, const QString& folder);
@@ -145,6 +158,7 @@ class Backend : public QObject {
   void summaryChanged();
   void settingsChanged();
   void slowChanged();
+  void shutdownChanged();
   void downloadFinished(qint64 id, const QString& name);
   void downloadFailed(qint64 id, const QString& name, const QString& reason);
 
@@ -180,7 +194,13 @@ class Backend : public QObject {
   std::set<qint64> removed_;
   std::map<qint64, Pending> pending_;  // tarayıcının yanıtını beklediği indirmeler
   QTimer summaryTimer_, scheduleTimer_;
+  bool workLeft() const;  // inen, sıradaki veya saatini bekleyen var
   PhoneShare phone_;
+  FileChecker checker_;
+  bool shutdownWhenDone_ = false;
+  int shutdownIn_ = 0;
+  QTimer shutdownTimer_;
+  std::function<void()> powerOff_;
   std::unique_ptr<History> history_;
   PlaylistReader playlist_;
   std::unique_ptr<ActivityWatcher> watcher_;

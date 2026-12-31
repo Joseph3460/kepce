@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -49,6 +50,16 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   summaryTimer_.setInterval(100);
   connect(&summaryTimer_, &QTimer::timeout, this, &Backend::summaryChanged);
 
+  shutdownTimer_.setInterval(1000);
+  connect(&shutdownTimer_, &QTimer::timeout, this, &Backend::shutdownTick);
+  powerOff_ = [] {
+    if (qEnvironmentVariableIsSet("KEPCE_TEST")) return;  // testler bilgisayarı asla kapatmasın
+    // KDE açık uygulamalara kaydetme fırsatı verir.
+    auto call = QDBusMessage::createMethodCall("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logoutAndShutdown");
+    if (QDBusConnection::sessionBus().call(call, QDBus::Block, 3000).type() == QDBusMessage::ErrorMessage)
+      QProcess::startDetached("systemctl", {"poweroff"});
+  };
+
   EngineOptions options;
   options.dbPath = dbPath.toStdString();
   options.chooseDir = [this](const std::string& name, const std::string& mime, const DownloadRequest& r) {
@@ -79,7 +90,7 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   engine_->resumeInterrupted();
   videos_->start();
   connect(&scheduleTimer_, &QTimer::timeout, this, &Backend::checkSchedule);
-  if (!qEnvironmentVariableIsSet("KEPCE_NO_ACTIVITY")) {  // testler bilgisayarın o anki durumundan etkilenmesin
+  if (!qEnvironmentVariableIsSet("KEPCE_TEST")) {  // testler bilgisayarın o anki durumundan etkilenmesin
     watcher_ = std::make_unique<ActivityWatcher>();
     connect(watcher_.get(), &ActivityWatcher::checked, this, &Backend::setActivity);
   }
@@ -105,7 +116,47 @@ void Backend::apply(const DownloadInfo& info) {
     if (info.state == State::Error)
       emit downloadFailed(info.id, qs(info.name), qs(info.note.empty() ? errorText(info.error, info.httpStatus) : info.note));
   }
+  // Kullanıcının duraklatması değil, son indirmenin bitmesi kapatmayı başlatır.
+  if (before != info.state && (info.state == State::Finished || info.state == State::Error) && shutdownWhenDone_ && shutdownIn_ == 0 && !workLeft()) {
+    shutdownIn_ = kShutdownDelay;
+    shutdownTimer_.start();
+    emit shutdownChanged();
+  }
   if (!summaryTimer_.isActive()) summaryTimer_.start();
+}
+
+bool Backend::workLeft() const {
+  return !pending_.empty() || std::ranges::any_of(model_.all(), [](const DownloadInfo& i) {
+    return i.state == State::Downloading || i.state == State::Queued || i.state == State::Scheduled;
+  });
+}
+
+void Backend::setShutdownWhenDone(bool on) {
+  if (on && !workLeft()) on = false;  // beklenecek bir şey yok
+  shutdownWhenDone_ = on;
+  shutdownIn_ = 0;
+  shutdownTimer_.stop();
+  emit shutdownChanged();
+}
+
+void Backend::shutdownTick() {
+  if (shutdownIn_ == 0) return;
+  if (workLeft()) {  // geri sayarken yeni indirme eklendi; o da bitince yeniden sayılır
+    shutdownIn_ = 0;
+    shutdownTimer_.stop();
+    emit shutdownChanged();
+    return;
+  }
+  if (phone_.status() == "sending") return;  // telefona giden dosya yarım kalmasın
+  if (--shutdownIn_ > 0) return emit shutdownChanged();
+  setShutdownWhenDone(false);
+  powerOff_();
+}
+
+QString Backend::checkFile(qint64 id) {
+  const DownloadInfo* info = model_.find(id);
+  if (!info || info->state != State::Finished) return "Önce indirmenin bitmesi gerekiyor.";
+  return checker_.start(qs(info->finalPath.string()));
 }
 
 QVariantMap Backend::counts() const {

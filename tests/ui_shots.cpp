@@ -21,7 +21,7 @@ void onMessage(QtMsgType type, const QMessageLogContext&, const QString& text) {
 
 int main(int argc, char** argv) {
   qInstallMessageHandler(onMessage);
-  qputenv("KEPCE_NO_ACTIVITY", "1");
+  qputenv("KEPCE_TEST", "1");
   QApplication app(argc, argv);
   QIcon::setThemeName(argc > 2 ? argv[2] : "breeze-dark");
   const QDir out(argv[1]);
@@ -158,6 +158,11 @@ int main(int argc, char** argv) {
   shot("12-bolum");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
+  const auto findDialog = [&](const char* type) -> QObject* {
+    for (QObject* o : window->findChildren<QObject*>())
+      if (QString(o->metaObject()->className()).startsWith(type)) return o;
+    qFatal("%s bulunamadı", type);
+  };
   dialog("openAddDialog", url("size=18874368"));  // kitap.pdf olarak inmişti
   QTest::qWait(400);
   click("İndir");
@@ -165,14 +170,26 @@ int main(int argc, char** argv) {
   check(backend.downloads()->rowCount() == 7, "Aynı dosyada önce uyarıldı");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
+  for (int row = 0; row < 7; ++row) {
+    const auto index = backend.downloads()->index(row, 0);
+    if (index.data(DownloadModel::NameRole).toString() == "kitap.pdf")
+      QMetaObject::invokeMethod(findDialog("CheckDialog"), "ask", Q_ARG(QVariant, index.data(DownloadModel::IdRole)));
+  }
+  check(QTest::qWaitFor([&] { return !backend.checker()->running(); }, 8000) && backend.checker()->verdict() == "unknown", "Dosya denetlendi");
+  shot("20-denetle");
+  QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
+  click("Hepsi bitince bilgisayarı kapat");
+  check(backend.shutdownWhenDone(), "Bitince kapat düğmesi");
+  shot("21-bitince-kapat");
+  click("Bitince kapanacak");
+  check(!backend.shutdownWhenDone(), "Bitince kapat geri alındı");
   backend.setFolderRule("ornek.com", tmp.filePath("Dersler"));
-  for (QObject* o : window->findChildren<QObject*>())
-    if (QString(o->metaObject()->className()).startsWith("RulesDialog")) QMetaObject::invokeMethod(o, "open");
+  QMetaObject::invokeMethod(findDialog("RulesDialog"), "open");
   shot("18-kurallar");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
-  for (QObject* o : window->findChildren<QObject*>())
-    if (QString(o->metaObject()->className()).startsWith("SummaryDialog")) QMetaObject::invokeMethod(o, "open");
+  QMetaObject::invokeMethod(findDialog("SummaryDialog"), "open");
   shot("19-aylik-ozet");
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);

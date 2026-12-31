@@ -120,6 +120,22 @@ Kirigami.ApplicationWindow {
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: hoursDialog.open()
             }
+            QQC2.ToolButton {
+                text: checked ? "Bitince kapanacak" : "Hepsi bitince bilgisayarı kapat"
+                icon.name: "system-shutdown-symbolic"
+                display: checked && !root.narrow ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                checkable: true
+                checked: Backend.shutdownWhenDone
+                enabled: checked || Backend.counts.active > 0 || Backend.counts.waiting > 0
+                QQC2.ToolTip.text: "Hepsi bitince bilgisayarı kapat"
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                onToggled: {
+                    Backend.shutdownWhenDone = checked;
+                    if (checked !== Backend.shutdownWhenDone) root.tell("Şu an inen veya sırada bekleyen bir şey yok.");
+                    checked = Qt.binding(() => Backend.shutdownWhenDone);
+                }
+            }
             Item { Layout.fillWidth: true }
             QQC2.ToolButton {
                 text: "Tümünü duraklat"
@@ -182,6 +198,7 @@ Kirigami.ApplicationWindow {
                         width: ListView.view.width
                         onRemoveRequested: (id, name, status) => removeDialog.ask(id, name, status)
                         onRefreshRequested: (id, name) => refreshDialog.ask(id, name)
+                        onCheckRequested: id => checkDialog.ask(id)
                         onPhoneRequested: id => phoneDialog.ask(id)
                         onScheduleRequested: (id, name) => scheduleDialog.ask(id, name)
                         onMessage: text => root.tell(text)
@@ -237,6 +254,8 @@ Kirigami.ApplicationWindow {
     HoursDialog { id: hoursDialog }
     PhoneDialog { id: phoneDialog }
     SummaryDialog { id: summaryDialog }
+    CheckDialog { id: checkDialog }
+    ShutdownDialog {}
 
     // Ctrl+V, bir yazı kutusunda değilken doğrudan link ekler.
     Shortcut {

@@ -22,6 +22,7 @@ QQC2.ItemDelegate {
     signal refreshRequested(var id, string name)
     signal scheduleRequested(var id, string name)
     signal phoneRequested(var id)
+    signal checkRequested(var id)
     signal message(string text)
 
     readonly property bool compact: width < Kirigami.Units.gridUnit * 30  // dosya adına yer kalsın
@@ -181,6 +182,12 @@ QQC2.ItemDelegate {
             icon.name: "edit-link"
             enabled: item.status !== "done" && !item.isVideo
             onTriggered: item.refreshRequested(item.downloadId, item.name)
+        }
+        QQC2.MenuItem {
+            text: "Dosyayı denetle…"
+            icon.name: "document-preview"
+            enabled: item.status === "done"
+            onTriggered: item.checkRequested(item.downloadId)
         }
         QQC2.MenuItem {
             text: item.status === "scheduled" ? "Saatini değiştir…" : "Saatini seç…"

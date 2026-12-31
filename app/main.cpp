@@ -105,6 +105,9 @@ int main(int argc, char** argv) {
   });
 
   qint64 notified = 0;  // son bildirimin ait olduğu indirme
+  QObject::connect(backend.get(), &Backend::shutdownChanged, &tray, [&] {
+    if (backend->shutdownIn() == Backend::kShutdownDelay) showWindow(window);  // vazgeçme düğmesi görünsün
+  });
   QObject::connect(backend.get(), &Backend::downloadFinished, &tray, [&](qint64 id, const QString& name) {
     notified = id;
     tray.showMessage("İndirme bitti", name, icon);
