@@ -46,10 +46,12 @@ void History::add(const Entry& e) {
 }
 
 void History::moved(const QString& from, const QString& to) {
+  // Kayıtlar "/" ile tutulur; Windows'tan gelen yolda "\\" olabilir.
+  const QString before = QFileInfo(from).filePath(), after = QFileInfo(to).filePath();
   bool changed = false;
   for (Entry& e : entries_) {
-    if (e.path != from) continue;
-    e.path = to;
+    if (e.path != before) continue;
+    e.path = after;
     e.name = QFileInfo(to).fileName();
     changed = true;
   }
