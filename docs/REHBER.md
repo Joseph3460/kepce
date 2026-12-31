@@ -8,7 +8,7 @@
 
 | Kategori | Özellikler |
 |---|---|
-| [İndirme](#indirme) | Link ekleme, parçalı hızlı indirme, duraklatıp sürdürme, link yenileme |
+| [Dosya indirme](#dosya-indirme) | Link ekleme, parçalı hızlı indirme, duraklatıp sürdürme, link yenileme |
 | [Video ve ses](#video-ve-ses) | Video simgesi, kalite seçimi, MP3, altyazı, bölüm indirme, oynatma listesi, inerken izleme |
 | [Tarayıcı eklentisi](#tarayıcı-eklentisi) | İndirmeleri otomatik devralma, sağ tık menüsü, siteye göre kapatma |
 | [Zamanlama](#zamanlama) | Seçilen saatte başlatma, günlük indirme saatleri, bitince bilgisayarı kapatma |
@@ -26,7 +26,7 @@ Video indirmek için `yt-dlp` ve `ffmpeg`, YouTube için ayrıca Node.js gerekir
 
 Pencereyi kapatınca Kepçe sistem tepsisinde (saatin yanındaki simgeler) çalışmayı sürdürür. Tamamen kapatmak için simgesine sağ tıkla → **Çık**.
 
-## İndirme
+## Dosya indirme
 
 ### Link ekleme
 
