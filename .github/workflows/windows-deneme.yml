@@ -25,12 +25,12 @@ jobs:
           foreach ($i in 1, 2) { Measure-Command { & "$bin\yt-dlp.exe" --version | Out-Host } | % { "yt-dlp açılış: $($_.TotalSeconds) sn" } }
           Start-Process "$bin\kepce.exe" "--background"; Start-Sleep 5; Get-Process kepce | Stop-Process -Force; Start-Sleep 1
           choco install vivaldi -y --no-progress | Select-String "installed|failed|ERROR" | Select-Object -Last 4
-          $adaylar = @("$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe", "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe")
+          $adaylar = @("$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe")
           $tur = 0
           $hata = 0
           foreach ($exe in $adaylar) {
             if (-not (Test-Path $exe)) { "YOK $exe"; continue }
-            if ($tur++) { $env:PENCERELI = "1" }
+            if ($true) { $env:PENCERELI = "1" }
             "=== $exe pencereli: $env:PENCERELI"
             $p = Start-Process python "-u tests/e2e_windows.py `"$bin`" `"$exe`"" -PassThru -NoNewWindow -RedirectStandardOutput o.log -RedirectStandardError e.log
             [void]$p.Handle

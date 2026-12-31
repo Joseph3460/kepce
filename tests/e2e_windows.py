@@ -7,7 +7,6 @@ import sys
 import tempfile
 import threading
 import queue
-import urllib.request
 from pathlib import Path
 
 from marionette import Marionette, wait
@@ -116,17 +115,16 @@ go, click = b.go, b.click
 try:
     go(base + "/file.bin?type=application/zip&cd=attachment;%20filename=buyuk.zip&size=8000000&rate=1000000")
     target = kepce_dir / "buyuk.zip"
-    check(wait(target.exists, 30), f"Kepçe kapalıyken {exe.stem} indirmesi Kepçe'ye geçti")
-    if not target.exists() and isinstance(b, Chromium):  # tarayıcı indirmeyi başlatmış mı?
-        print("  sunucu:", [x for x in json.load(urllib.request.urlopen(base + "/log")) if "file.bin" in str(x)][:3])
+    if exe.stem == "vivaldi":  # Vivaldi indirmeden önce kendi penceresinde sorar
+        wait(lambda: False, 4)
         for t in b.call("Target.getTargets")["targetInfos"]:
-            print("  hedef:", t["type"], t["url"][:110])
-            if t["type"] == "service_worker" and t["url"].endswith("/background.js"):
-                sw = b.call("Target.attachToTarget", targetId=t["targetId"], flatten=True)["sessionId"]
-                print("  indirmeler:", b.call("Runtime.evaluate", sw, awaitPromise=True, returnByValue=True,
-                      expression="chrome.downloads.search({}).then(d => JSON.stringify(d.map(x => [x.url, x.state, x.filename, x.error, x.danger, x.byExtensionId])))")["result"])
-        subprocess.run(["powershell", "-c", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 1024,768; "
-                        "[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('ekran.png')"])
+            if t["type"] == "app":
+                session = b.call("Target.attachToTarget", targetId=t["targetId"], flatten=True)["sessionId"]
+                pressed = b.call("Runtime.evaluate", session, userGesture=True, returnByValue=True, expression="""
+                    (() => { const s = [...document.querySelectorAll('button, input[type=button], input[type=submit]')]
+                      .find(e => (e.textContent || e.value).trim() === 'Save'); s?.click(); return !!s; })()""")["result"].get("value")
+                print("  Vivaldi'nin sorusu onaylandı:", pressed, t["url"][-12:])
+    check(wait(target.exists, 30), f"Kepçe kapalıyken {exe.stem} indirmesi Kepçe'ye geçti")
     check(target.exists() and target.stat().st_size == 8000000, "dosya tam")
     check(not any(down.iterdir()), "tarayıcıda kopya kalmadı")
     go(web_base + "/yayin.html")
