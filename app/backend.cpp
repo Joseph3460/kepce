@@ -37,6 +37,7 @@ QString cleanUrl(const QString& text) {
 
 constexpr const char* kTime = "HH:mm";
 constexpr const char* kBadTime = "Geçerli bir saat seç.";
+constexpr const char* kFileGone = "Dosya yerinde yok; taşınmış veya silinmiş olabilir.";
 constexpr const char* kBadLink = "Geçerli bir link yapıştır (http:// veya https:// ile başlamalı).";
 
 }  // namespace
@@ -183,12 +184,17 @@ QVariantList Backend::categories() const {
                                 "folder-documents-symbolic", "application-x-executable-symbolic", "folder-symbolic"};
   QVariantList out;
   for (int c = 0; c < kCategoryCount; ++c) {
-    const auto count = std::ranges::count_if(
-        model_.all(), [&](const DownloadInfo& i) { return static_cast<int>(DownloadModel::categoryOf(i)) == c; });
+    int count = 0, done = 0;
+    for (const DownloadInfo& i : model_.all()) {
+      if (static_cast<int>(DownloadModel::categoryOf(i)) != c) continue;
+      ++count;
+      done += i.state == State::Finished;
+    }
     out << QVariantMap{{"index", c},
                        {"name", qs(categoryName(static_cast<Category>(c)))},
                        {"icon", icons[c]},
-                       {"count", static_cast<int>(count)}};
+                       {"count", count},
+                       {"done", done}};
   }
   return out;
 }
@@ -250,7 +256,7 @@ QString Backend::setFolderRule(const QString& text, const QString& folder) {
 
 // --- Geçmiş ---
 
-QString Backend::videoVariant(const VideoRequest& r) { return QString("%1 %2-%3").arg(r.quality).arg(r.clipStart).arg(r.clipEnd); }
+QString Backend::videoVariant(const VideoRequest& r) { return QString("%1 %2-%3").arg(r.quality).arg(r.clipStart).arg(r.clipEnd) + r.audioTrack + r.subtitleLang; }
 
 void Backend::recordFinished(const DownloadInfo& i, bool useFileTime) {
   if (!history_) return;
@@ -274,7 +280,7 @@ QVariantMap Backend::previousDownload(const QString& text, const QString& qualit
 
 QString Backend::openPrevious(const QString& url, const QString& quality, const QString& from, const QString& to) {
   const QString path = previousDownload(url, quality, from, to)["path"].toString();
-  if (!QFileInfo::exists(path)) return "Dosya yerinde değil; taşınmış veya silinmiş olabilir.";
+  if (!QFileInfo::exists(path)) return kFileGone;
   return QDesktopServices::openUrl(QUrl::fromLocalFile(path)) ? QString() : "Dosyayı açacak uygulama bulunamadı.";
 }
 
@@ -660,6 +666,11 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
   r.referer = cleanUrl(r.referer);
   r.title = r.title.simplified().left(200);
   r.userAgent = r.userAgent.simplified().left(500);
+  r.audioTrack = r.audioTrack.left(200).remove(QRegularExpression("[\\x00-\\x1f]"));
+  r.subtitleLang = r.subtitleLang.left(2).toLower();
+  if (!r.subtitle.startsWith("WEBVTT") || r.quality == "audio" || r.quality == "subs") r.subtitle.clear();
+  if (r.subtitle.isEmpty()) r.subtitleLang.clear();
+  else if (r.subtitleLang.isEmpty()) r.subtitleLang = "??";
   if (r.url.isEmpty()) return kBadLink;
   if (!QStringList{"best", "1080", "720", "audio", "subs"}.contains(r.quality)) return "Bilinmeyen kalite seçimi.";
   if (r.quality == "subs") r.clipStart = r.clipEnd = 0;
@@ -745,10 +756,10 @@ void Backend::remove(qint64 id, bool trashFile) {
   emit summaryChanged();
 }
 
-void Backend::clearFinished() {
+void Backend::clearFinished(int category) {
   std::vector<qint64> ids;
   for (const DownloadInfo& i : model_.all())
-    if (i.state == State::Finished) ids.push_back(i.id);
+    if (i.state == State::Finished && static_cast<int>(DownloadModel::categoryOf(i)) == category) ids.push_back(i.id);
   for (const qint64 id : ids) remove(id, false);
 }
 
@@ -795,29 +806,28 @@ QString Backend::openFile(qint64 id) {
   const DownloadInfo* info = model_.find(id);
   if (!info) return {};
   const QString path = qs(info->finalPath.string());
-  if (!QFileInfo::exists(path)) return "Dosya yerinde yok; taşınmış veya silinmiş olabilir.";
+  if (!QFileInfo::exists(path)) return kFileGone;
   return QDesktopServices::openUrl(QUrl::fromLocalFile(path)) ? QString() : "Bu dosyayı açacak bir uygulama bulunamadı.";
 }
 
-void Backend::openFolder(qint64 id) {
+QString Backend::openFolder(qint64 id) {
   const DownloadInfo* info = model_.find(id);
-  if (!info) return;
+  if (!info) return {};
   const QString path = qs(info->finalPath.string());
-  if (QFileInfo::exists(path)) {
-    // Dosya yöneticisi klasörü dosya seçili olarak açar.
+  if (!QFileInfo::exists(path)) return kFileGone;
+  // Dosya yöneticisi klasörü dosya seçili olarak açar.
 #ifdef _WIN32
-    QProcess explorer;
-    explorer.setProgram("explorer.exe");
-    explorer.setNativeArguments("/select,\"" + QDir::toNativeSeparators(path) + "\"");
-    if (explorer.startDetached()) return;
+  QProcess explorer;
+  explorer.setProgram("explorer.exe");
+  explorer.setNativeArguments("/select,\"" + QDir::toNativeSeparators(path) + "\"");
+  if (explorer.startDetached()) return {};
 #else
-    auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
-                                               "org.freedesktop.FileManager1", "ShowItems");
-    call << QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)} << QString();
-    if (QDBusConnection::sessionBus().send(call)) return;
+  auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                                             "org.freedesktop.FileManager1", "ShowItems");
+  call << QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)} << QString();
+  if (QDBusConnection::sessionBus().send(call)) return {};
 #endif
-  }
-  QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).path()));
+  return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).path())) ? QString() : "Klasör açılamadı.";
 }
 
 QString Backend::openExtensionFolder() const {

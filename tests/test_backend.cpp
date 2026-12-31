@@ -131,15 +131,25 @@ class TestBackend : public QObject {
     b_->add(url("status=404"));
     QTRY_COMPARE(b_->counts()["done"].toInt(), 1);
     QTRY_COMPARE(b_->counts()["waiting"].toInt(), 1);
-    b_->clearFinished();
+    for (int c = 0; c < b_->categories().size(); ++c) b_->clearFinished(c);
     QCOMPARE(b_->downloads()->rowCount(), 1);
     QCOMPARE(stateAt(0), "error");
+  }
+  void clearFinishedOnlyInCategory() {
+    b_->add(url("size=10&n=1"), "a.mp4");
+    b_->add(url("size=10&n=2"), "b.pdf");
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 2);
+    QCOMPARE(b_->categories()[0].toMap()["done"].toInt(), 1);
+    b_->clearFinished(0);  // Video
+    QCOMPARE(b_->downloads()->rowCount(), 1);
+    QCOMPARE(row(0, DownloadModel::NameRole).toString(), QString("b.pdf"));
   }
   void openMissingFileExplains() {
     b_->add(url("size=10"), "a.txt", tmp_->filePath("x"));
     QTRY_COMPARE(stateAt(0), "done");
     QFile::remove(tmp_->filePath("x/a.txt"));
     QVERIFY(!b_->openFile(idAt(0)).isEmpty());
+    QVERIFY(!b_->openFolder(idAt(0)).isEmpty());
   }
   void continuesAfterReopening() {
     b_->setMaxActive(5);

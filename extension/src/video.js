@@ -8,6 +8,33 @@
   let shadowHosts = [];
   let lastDeepScan = 0;
 
+  // Oynatıcının son istekleri: yayın listelerinin adresi, parçaların klasörü. Seçili sesi bulmaya yarar.
+  // Tarayıcının kendi listesi 250 istekte dolduğu için ayrıca izlenir.
+  const requests = new Set();
+  new PerformanceObserver((list) => {
+    for (const { name } of list.getEntries()) {
+      if (!name.startsWith("http")) continue;
+      for (const key of [Rules.folderOf(name), Rules.isManifest(name) && Rules.bare(name)]) {
+        if (key) requests.delete(key), requests.add(key); // en yeni sonda
+      }
+    }
+    for (const old of requests) {
+      if (requests.size <= 100) break;
+      requests.delete(old);
+    }
+  }).observe({ type: "resource", buffered: true });
+
+  // Ekranda görünen ve tamamı yüklenmiş altyazı.
+  function shownSubtitle(media, clip) {
+    for (const element of media.querySelectorAll("track")) {
+      const track = element.track;
+      if (track.mode !== "showing" || element.readyState !== 2 || !["subtitles", "captions"].includes(track.kind)) continue;
+      const text = Rules.toVtt([...(track.cues || [])], clip.clipStart, clip.clipEnd);
+      if (text && text.length < 400000) return { text, lang: track.language, label: track.label || track.language || "var" };
+    }
+    return null;
+  }
+
   const refresh = () => api.storage.local.get(Rules.DEFAULTS).then((s) => ((settings = s), update()));
   api.storage.onChanged.addListener(refresh);
 
@@ -105,12 +132,14 @@
 
   const isOpen = (badge) => badge.menu.style.getPropertyValue("display") !== "none";
 
-  async function request(badge, message) {
+  async function request(media, badge, message) {
+    message = { ...message, requests: [...requests].reverse(), subtitle: shownSubtitle(media, message) };
     badge.busy = true;
     note(badge, "Kepçe'ye gönderiliyor…");
     const reply = await api.runtime.sendMessage(message).catch(() => null);
     badge.busy = false;
-    note(badge, reply?.ok ? "✓ Kepçe'ye eklendi" : reply?.error || "Kepçe'ye ulaşılamadı", 5);
+    const chosen = [reply?.audio && "Ses: " + reply.audio, reply?.subtitle && "Altyazı: " + reply.subtitle].filter(Boolean);
+    note(badge, reply?.ok ? ["✓ Kepçe'ye eklendi", ...chosen].join(" · ") : reply?.error || "Kepçe'ye ulaşılamadı", 5);
   }
 
   function toggle(media, badge) {
@@ -132,7 +161,7 @@
     const options = Rules.QUALITIES.filter(([id]) =>
       choice.kind === "file" ? id === "best" : !audioOnly || id === "audio"
     );
-    const rows = options.map(([quality, label]) => item(label, () => request(badge, { ...message, quality })));
+    const rows = options.map(([quality, label]) => item(label, () => request(media, badge, { ...message, quality })));
     if (message.duration > 1) rows.push(item("Bir bölümünü indir…", () => openClip(media, badge, message, audioOnly)));
     openMenu(badge, rows);
   }
@@ -172,7 +201,7 @@
       const clip = Rules.readClip(from.value, to.value);
       if (clip.error) return status(clip.error);
       badge.pinned = false;
-      request(badge, { ...message, quality, clipStart: clip.start, clipEnd: clip.end });
+      request(media, badge, { ...message, quality, clipStart: clip.start, clipEnd: clip.end });
     };
     const action = (text, quality) => {
       const b = makeButton(text, { background: "#12776f", padding: "7px 12px", "text-align": "center", "box-shadow": "none" },

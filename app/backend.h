@@ -65,7 +65,7 @@ class Backend : public QObject {
 
   FilterModel* downloads() { return &filter_; }
   QVariantMap counts() const;       // all, active, waiting, done
-  QVariantList categories() const;  // {index, name, icon, count}
+  QVariantList categories() const;  // {index, name, icon, count, done}
   QString speedText() const;        // inen yoksa boş
 
   QString downloadFolder() const;
@@ -149,10 +149,10 @@ class Backend : public QObject {
   Q_INVOKABLE void resumeAll();
   // Yarım indirmenin geçici dosyası her zaman silinir; bitmiş dosya ancak istenirse çöpe taşınır.
   Q_INVOKABLE void remove(qint64 id, bool trashFile);
-  Q_INVOKABLE void clearFinished();  // dosyalara dokunmaz
+  Q_INVOKABLE void clearFinished(int category);  // yalnızca listeden; dosyalara dokunmaz
   Q_INVOKABLE QString watch(qint64 id);  // inerken oynatıcıda açar; sorun varsa metni
   Q_INVOKABLE QString openFile(qint64 id);
-  Q_INVOKABLE void openFolder(qint64 id);
+  Q_INVOKABLE QString openFolder(qint64 id);  // dosya yerinde değilse nedenini döner
   Q_INVOKABLE QString openExtensionFolder() const;
   Q_INVOKABLE QString clipboardUrl() const;  // panoda link yoksa boş
   Q_INVOKABLE void copyText(const QString& text) const;

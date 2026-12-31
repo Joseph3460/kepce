@@ -150,14 +150,37 @@ Kirigami.ApplicationWindow {
                 onClicked: Backend.resumeAll()
             }
             QQC2.ToolButton {
+                id: clearButton
                 text: "Bitenleri temizle"
                 display: root.narrow ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
                 icon.name: "edit-clear-history"
                 enabled: Backend.counts.done > 0
-                QQC2.ToolTip.text: "Bitenleri temizle: yalnızca listeden kaldırır, dosyalara dokunmaz"
+                QQC2.ToolTip.text: "Seçtiğin türün bitenlerini listeden kaldırır, dosyalara dokunmaz"
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                onClicked: Backend.clearFinished()
+                onClicked: {
+                    clearMenu.kinds = Backend.categories.filter(c => c.done > 0);
+                    clearMenu.open();
+                }
+
+                QQC2.Menu {
+                    id: clearMenu
+                    popupType: QQC2.Popup.Item
+                    x: clearButton.width - width
+                    y: -height
+                    property var kinds: []
+                    Instantiator {
+                        model: clearMenu.kinds
+                        delegate: QQC2.MenuItem {
+                            required property var modelData
+                            text: modelData.name + " (" + modelData.done + ")"
+                            icon.name: modelData.icon
+                            onTriggered: Backend.clearFinished(modelData.index)
+                        }
+                        onObjectAdded: (index, object) => clearMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => clearMenu.removeItem(object)
+                    }
+                }
             }
         }
         }

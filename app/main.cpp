@@ -140,8 +140,10 @@ int main(int argc, char** argv) {
     tray.showMessage("İndirme durdu", name + "\n" + reason, QSystemTrayIcon::Warning);
   });
   QObject::connect(&tray, &QSystemTrayIcon::messageClicked, &app, [&] {
-    if (notified) backend->openFolder(notified);
-    else showWindow(window);
+    const QString problem = notified ? backend->openFolder(notified) : QString();
+    if (notified && problem.isEmpty()) return;
+    showWindow(window);
+    if (!problem.isEmpty()) QMetaObject::invokeMethod(window, "tell", Q_ARG(QVariant, problem));
   });
 
   // Pencere kapanınca indirmeler sürsün; tepsi yoksa uygulama gerçekten kapanır.

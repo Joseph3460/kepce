@@ -104,6 +104,46 @@
     return /\.(m3u8|mpd)(\?|#|$)/i.test(url) || /mpegurl|dash\+xml/i.test(contentType);
   }
 
+  // Ana listedeki ayrı ses kanalları: { name, uri }
+  function audioTracks(text) {
+    return [...text.matchAll(/^#EXT-X-MEDIA:(.*)$/gm)]
+      .map(([, line]) => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=(?:"([^"]*)"|([^,]*))/g)].map((m) => [m[1], m[2] ?? m[3]])))
+      .filter((a) => a.TYPE === "AUDIO" && a.URI && a.NAME)
+      .map((a) => ({ name: a.NAME, uri: a.URI }));
+  }
+
+  const bare = (url) => url.split(/[?#]/)[0];
+  const folderOf = (url) => bare(url).replace(/[^/]*$/, "");
+
+  // Oynatıcının o an dinlettiği ses: listesi veya parçaları en son istenen kanal. Anlaşılmıyorsa boş.
+  // requests: sayfanın istediği adresler ve klasörler, en yeni başta.
+  function pickAudio(master, variant, tracks, requests) {
+    if (tracks.length < 2) return "";
+    const full = tracks.map((t) => bare(new URL(t.uri, master).href));
+    const folders = full.map(folderOf);
+    const shared = (f) => folders.filter((x) => x === f).length > 1 || f === folderOf(new URL(variant || "", master).href);
+    for (const request of requests) {
+      const i = full.findIndex((url, n) => url === request || (folders[n] === request && !shared(folders[n])));
+      if (i >= 0) return tracks[i].name;
+    }
+    return "";
+  }
+
+  // Ekrandaki altyazıyı WebVTT metnine çevirir; bölüm iniyorsa (start, end) zamanları kaydırır.
+  function toVtt(cues, start = 0, end = 0) {
+    const time = (s) => {
+      const ms = Math.round(s * 1000), two = (n) => String(n).padStart(2, "0");
+      return `${two(Math.floor(ms / 3600000))}:${two(Math.floor(ms / 60000) % 60)}:${two(Math.floor(ms / 1000) % 60)}.${String(ms % 1000).padStart(3, "0")}`;
+    };
+    const lines = [];
+    for (const cue of cues) {
+      const from = Math.max(cue.startTime, start), to = end ? Math.min(cue.endTime, end) : cue.endTime;
+      const text = (cue.text || "").replace(/-->/g, "→").split(/\r?\n/).filter((l) => l.trim()).join("\n");
+      if (text && Number.isFinite(to) && to > from) lines.push(`${time(from - start)} --> ${time(to - start)}\n${text}\n`);
+    }
+    return lines.length ? "WEBVTT\n\n" + lines.join("\n") : "";
+  }
+
   // Yayın listesinin metninden süreyi ve ana liste olup olmadığını çıkarır.
   function readManifest(text) {
     if (/<MPD[\s>]/.test(text)) {
@@ -114,7 +154,7 @@
     if (!text.trimStart().startsWith("#EXTM3U")) return null;
     if (text.includes("#EXT-X-STREAM-INF")) {
       const variant = /#EXT-X-STREAM-INF[^\n]*\n(?:#[^\n]*\n|\s*\n)*([^#\s][^\n]*)/.exec(text);
-      return { master: true, duration: 0, variant: variant ? variant[1].trim() : "" };
+      return { master: true, duration: 0, variant: variant ? variant[1].trim() : "", audio: audioTracks(text) };
     }
     let duration = 0;
     for (const [, seconds] of text.matchAll(/#EXTINF:([\d.]+)/g)) duration += +seconds;
@@ -140,5 +180,5 @@
     return Boolean(paused || audio || held) || idleMs < ICON_IDLE_MS;
   }
 
-  root.KepceRules = { iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
+  root.KepceRules = { pickAudio, toVtt, folderOf, bare, iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
 })(globalThis);

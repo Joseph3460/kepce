@@ -129,7 +129,7 @@ QQC2.ItemDelegate {
             QQC2.ToolTip.text: text
             QQC2.ToolTip.visible: item.compact && hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-            onClicked: Backend.openFolder(item.downloadId)
+            onClicked: item.message(Backend.openFolder(item.downloadId))
         }
         IconButton {
             visible: item.status === "done"

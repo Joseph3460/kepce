@@ -35,7 +35,7 @@ if "--skip-download" in args:
     sys.exit(1 if url.endswith("ingilizce") else 0)
 if "sessiz" in url:  # görüntüsü ve sesi ayrı, biçimleri yazılmamış yayın
     import subprocess
-    sound = args[args.index("-f") + 1] == "ba"
+    sound = args[args.index("-f") + 1].startswith("ba")
     if sound and url.endswith(("yok", "kopuk")):
         print("ERROR: [generic] x: " + ("Requested format is not available" if url.endswith("yok") else "timed out"), file=sys.stderr)
         sys.exit(1)

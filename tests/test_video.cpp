@@ -269,6 +269,27 @@ class TestVideo : public QObject {
     QCOMPARE(leftovers(), QStringList());
     QCOMPARE(QDir(tmp_->filePath("in/Video")).entryList(QDir::Files).size(), 1);
   }
+  void chosenLanguageIsKept() {
+    VideoRequest r;
+    r.url = "https://video.test/izle";
+    r.media = "https://cdn.test/sessiz.m3u8";
+    r.title = "Sessiz ⧸ video";
+    r.quality = "best";
+    r.audioTrack = "English [Original]";
+    r.subtitle = "WEBVTT\n\n00:00:00.100 --> 00:00:00.900\nMerhaba\n";
+    r.subtitleLang = "tr-TR";
+    QCOMPARE(b_->addVideo(r), QString());
+    QTRY_COMPARE(state(), "done");
+    QVERIFY(calls().at(1).contains("-f\tba[format_note=\"English [Original]\"]/ba\t"));
+    const QString file = QDir(tmp_->filePath("in/Video")).entryInfoList(QDir::Files).at(0).filePath();
+    QProcess p;
+    p.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type:stream_tags=language:stream_disposition=default", "-of", "csv=p=0", file});
+    p.waitForFinished();
+    const QString streams = QString::fromUtf8(p.readAllStandardOutput());
+    QVERIFY2(streams.contains("audio") && streams.contains("subtitle,1,tur"), qPrintable(streams));
+    b_->remove(id(), false);
+    QCOMPARE(QDir(tmp_->path()).entryList({"altyazi-*"}).size(), 0);
+  }
   void trulySilentVideoIsKept() {
     b_->addVideo("https://video.test/sessizyok", "", "best");
     QTRY_COMPARE(state(), "done");

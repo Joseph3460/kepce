@@ -38,7 +38,7 @@ class TestHistory : public QObject {
   void warnsEvenAfterListIsCleared() {
     QVERIFY(b_->previousDownload(url("size=10")).isEmpty());
     finish("size=10", "not.pdf");
-    b_->clearFinished();
+    for (int c = 0; c < 6; ++c) b_->clearFinished(c);
     b_.reset();
     now_ = now_.addDays(40);
     open();

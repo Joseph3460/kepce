@@ -72,6 +72,32 @@ test("reklamı değil, izlenen videoyu seçer", () => {
   assert.equal(pickManifest([{ url: "canli", master: true, duration: 0 }], 0), "canli");
   assert.equal(pickManifest([], 10), "");
 });
+test("oynatıcıda seçili sesi bulur", () => {
+  const { pickAudio } = KepceRules;
+  const master = "https://a.b/1/master.m3u8?t=1";
+  const { audio, variant } = readManifest(`#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Türkçe",LANGUAGE="tur",DEFAULT=YES,URI="a0/s.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English [Original], 2",URI="a1/s.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Türkçe",URI="s.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"
+v0/s.m3u8
+`);
+  assert.deepEqual(audio.map((a) => a.name), ["Türkçe", "English [Original], 2"]);
+  const pick = (...r) => pickAudio(master, variant, audio, r);
+  assert.equal(pick("https://a.b/1/v0/", "https://a.b/1/a1/s.m3u8", "https://a.b/1/a0/"), "English [Original], 2");
+  assert.equal(pick("https://a.b/1/v0/", "https://a.b/1/a0/", "https://a.b/1/a1/"), "Türkçe"); // geri dönülmüş
+  assert.equal(pick("https://a.b/1/v0/"), "");
+  const together = [{ name: "tr", uri: "tr.m3u8" }, { name: "en", uri: "en.m3u8" }]; // aynı klasör ayırt ettirmez
+  assert.equal(pickAudio(master, "v.m3u8", together, ["https://a.b/1/"]), "");
+  assert.equal(pickAudio(master, "v.m3u8", together, ["https://a.b/1/", "https://a.b/1/en.m3u8"]), "en");
+});
+test("altyazıyı yazar ve bölüme göre kaydırır", () => {
+  const { toVtt } = KepceRules;
+  const cues = [{ startTime: 1, endTime: 2.5, text: "Merhaba\n\n--> dünya" }, { startTime: 3700, endTime: 3702, text: "son" }];
+  assert.equal(toVtt(cues), "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nMerhaba\n→ dünya\n\n01:01:40.000 --> 01:01:42.000\nson\n");
+  assert.equal(toVtt(cues, 2, 10), "WEBVTT\n\n00:00:00.000 --> 00:00:00.500\nMerhaba\n→ dünya\n");
+  assert.equal(toVtt([]), "");
+});
 test("simge oynatıcı düğmeleriyle birlikte kaybolur", () => {
   const { iconShown } = KepceRules;
   assert.ok(iconShown({ idleMs: 100 }));

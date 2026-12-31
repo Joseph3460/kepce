@@ -64,6 +64,8 @@ Kepçe dosyayı parçalara bölüp aynı anda indirir. Bu, site bağlantı baş�
 2. Simgeye tıkla.
 3. Kaliteyi, **Yalnızca ses (MP3)** veya **Yalnızca altyazı** seçeneğini seç.
 
+**Dublajlı veya altyazılı:** Önce sitenin oynatıcısında istediğini seç, video birkaç saniye oynasın, sonra simgeye bas. Kepçe o an dinlediğin sesi indirir, ekrandaki altyazıyı da videonun içine koyar. Ne seçildiği simgenin altında yazar (`Ses: … · Altyazı: …`). Yazmıyorsa site bunu bildirmiyordur ve varsayılan ses iner.
+
 Video oynarken fare 2,5 saniye durursa simge kaybolur. Video duraklatılmışsa ekranda kalır.
 
 ![Video simgesi ve menüsü](rehber/video-menusu.png)
@@ -187,7 +189,7 @@ Akıllı hızı kapatmak veya yavaşlama hızını değiştirmek için Ayarlar'a
 
 - Sol menüden duruma (**İniyor**, **Bekleyen**, **Bitti**) veya türe göre süz.
 - Üstteki kutuya dosya adını yaz.
-- **Bitenleri temizle** yalnızca listeyi temizler, dosyalara dokunmaz.
+- **Bitenleri temizle**'ye bas, bir tür seç (Video, Müzik…). Yalnızca o türün bitenleri listeden kalkar, dosyalara dokunulmaz.
 
 ### Daha önce indirdin uyarısı
 
@@ -205,7 +207,7 @@ Sol menünün altındaki **Aylık özet**, o ay kaç dosya ve ne kadar veri indi
 
 ### Açma ve kaldırma
 
-- **Aç** dosyayı, **Klasör** bulunduğu yeri açar.
+- **Aç** dosyayı, **Klasör** bulunduğu yeri açar. Dosya silinmiş veya taşınmışsa uyarı çıkar.
 - Çarpı, indirmeyi listeden kaldırır. Dosyayı da silmek istersen **Dosyayı da çöp kutusuna taşı**'yı işaretle.
 
 ### Telefona gönderme

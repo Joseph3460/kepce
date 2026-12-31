@@ -69,8 +69,8 @@ async function fetchManifest(url) {
   }
 }
 
-// Tıklanan videonun süresine uyan yayın listesini bulur; yoksa boş metin.
-async function findManifest(tabId, senderUrl, listed, duration) {
+// Tıklanan videonun süresine uyan yayın listesini ve oynatıcıda seçili sesi bulur; yoksa boş metin.
+async function findManifest(tabId, senderUrl, listed, duration, requests) {
   const list = await loadSeen();
   // Zen sekmeyi bildirmeyebilir; o zaman yayını isteyen siteye bakılır.
   const host = Rules.hostOf(senderUrl);
@@ -85,7 +85,9 @@ async function findManifest(tabId, senderUrl, listed, duration) {
       return { url, ...info };
     })
   );
-  return Rules.pickManifest(read, duration);
+  const url = Rules.pickManifest(read, duration);
+  const info = read.find((m) => m.url === url);
+  return { url, audio: info?.audio ? Rules.pickAudio(url, info.variant, info.audio, requests) : "" };
 }
 
 // Zen, iletinin geldiği sekmeyi bildirmeyebilir; tıklanan sekme her zaman öndekidir.
@@ -99,20 +101,25 @@ async function sendVideo(message, sender) {
   const tab = await tabOf(sender);
   const page = message.page || message.url;
   // Bölüm kesilirken doğrudan dosya da yt-dlp ile alınır.
-  const media = message.type === "file" && message.clipEnd !== undefined ? message.url : await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0);
+  const { url: media, audio } = message.type === "file" && message.clipEnd !== undefined
+    ? { url: message.url, audio: "" }
+    : await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0, message.requests || []);
+  const subtitle = ["audio", "subs"].includes(message.quality) ? null : message.subtitle;
   const cookies = [];
   // YouTube oturumu paylaşılmaz: hesabın kısıtlanmasına yol açabilir ve herkese açık videoda gerekmez.
   if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(Rules.hostOf(page)))
     for (const url of new Set([page, media].filter(Boolean)))
       cookies.push(...(await api.cookies.getAll(tab?.cookieStoreId ? { url, storeId: tab.cookieStoreId } : { url }).catch(() => [])));
-  return send({
+  const reply = await send({
     type: "video", url: page, media, title: message.title || "", quality: message.quality || "best",
+    audioTrack: audio, subtitle: subtitle?.text || "", subtitleLang: subtitle?.lang || "",
     clipStart: message.clipStart || 0, clipEnd: message.clipEnd || 0,
     referer: sender.url || page, userAgent: navigator.userAgent,
     cookies: cookies.map((c) => ({
       domain: c.domain, path: c.path, secure: c.secure, expires: Math.floor(c.expirationDate || 0), name: c.name, value: c.value,
     })),
   });
+  return { ...reply, audio, subtitle: subtitle?.label || "" };
 }
 
 async function sendFile(message, sender) {

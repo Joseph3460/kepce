@@ -236,6 +236,13 @@ int main(int argc, char** argv) {
   check(warned, "Bozuk linkte uyarı görünüyor");
   check(backend.downloads()->rowCount() == 7, "Bozuk link eklenmedi");
   QTest::keyClick(window, Qt::Key_Escape);
+  QTest::qWait(400);
+  const int before = backend.downloads()->rowCount();
+  click("Bitenleri temizle");
+  shot("22-temizle");
+  click("Müzik (1)");
+  check(QTest::qWaitFor([&] { return backend.downloads()->rowCount() == before - 1; }, 2000), "Yalnızca müzik bitenleri temizlendi");
+  QTest::qWait(400);
   window->resize(window->minimumSize());
   shot("6-dar");
   return problems ? 2 : 0;

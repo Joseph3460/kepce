@@ -214,12 +214,22 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-t", "1", "-i", site / "film.mp
 for kind, name in (("v", "goruntu"), ("a", "ses")):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-i", site / "film.mp4", "-map", f"0:{kind}", "-c", "copy", "-hls_time", "1",
                     "-hls_list_size", "0", site / f"{name}.m3u8"], check=True)
+(site / "en").mkdir()
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=2000:duration=4", "-c:a", "aac", "-hls_time", "1",
+                "-hls_list_size", "0", site / "en/ses.m3u8"], check=True)
+(site / "tr.vtt").write_text("WEBVTT\n\n00:01.000 --> 00:02.000\nMerhaba dünya\n")
 (site / "ayri.m3u8").write_text("""#EXTM3U
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Türkçe",LANGUAGE="tur",DEFAULT=YES,AUTOSELECT=YES,URI="ses.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English [Original]",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,URI="en/ses.m3u8"
 #EXT-X-STREAM-INF:BANDWIDTH=4631072,RESOLUTION=640x360,AUDIO="audio"
 goruntu.m3u8
 """)
 (site / "ayri.html").write_text((site / "gizli.html").read_text().replace("['yay', 'in.m3', 'u8']", "['ay', 'ri.m3', 'u8']"))
+# "Altyazılı" seçilmiş: oynatıcı önce dublajı, sonra orijinal sesi ister ve altyazıyı gösterir
+(site / "altyazili.html").write_text((site / "ayri.html").read_text().replace("</video>", "<track kind='subtitles' srclang='tr' label='Türkçe' src='tr.vtt'></video>")
+    .replace("})();", """for (const u of ['ses.m3u8', 'en/ses.m3u8', 'en/ses0.ts']) await (await fetch(u)).arrayBuffer();
+  document.querySelector('track').track.mode = 'showing';
+})();"""))
 (site / "yayin.html").write_text(page % ("Deneme yayını", "yayin.m3u8"))
 web = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1", "-d", site], stdout=subprocess.PIPE,
                        stderr=subprocess.DEVNULL, text=True, env=os.environ | {"PYTHONUNBUFFERED": "1"})
@@ -271,6 +281,10 @@ download_from("dosya.html", "düz video")
 download_from("yayin.html", "akış (HLS)", shot=True)
 download_from("gizli.html", "gizli oynatıcı")
 download_from("ayri.html", "sesi ayrı yayın")
+download_from("altyazili.html", "altyazılı seçim")
+info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "csv=p=0", finished(".mp4")[0]],
+                      capture_output=True, text=True).stdout.split() if finished(".mp4") else []
+check("audio,eng" in info and "subtitle,tur" in info, f"seçili ses ve altyazı indi ({info})")
 
 # Simge oynatıcının düğmeleri gibi kaybolur (siyah video üstünde yeşil aranır)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:duration=60", "-pix_fmt", "yuv420p",
