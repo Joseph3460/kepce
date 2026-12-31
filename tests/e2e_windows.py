@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import queue
+import urllib.request
 from pathlib import Path
 
 from marionette import Marionette, wait
@@ -72,7 +73,7 @@ class Chromium:
     def __init__(self):
         (profile / "Default").mkdir()
         (profile / "Default/Preferences").write_text(json.dumps({"download": {"default_directory": str(down)}}))
-        self.p = subprocess.Popen(["node", ROOT / "tests/cdp_pipe.mjs", exe, "--headless=new", "--no-first-run", f"--user-data-dir={profile}",
+        self.p = subprocess.Popen(["node", ROOT / "tests/cdp_pipe.mjs", exe, *([] if os.environ.get("PENCERELI") else ["--headless=new"]), "--no-first-run", f"--user-data-dir={profile}",
                                    "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "about:blank"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         self.n, self.replies = 0, queue.Queue()
@@ -116,6 +117,16 @@ try:
     go(base + "/file.bin?type=application/zip&cd=attachment;%20filename=buyuk.zip&size=8000000&rate=1000000")
     target = kepce_dir / "buyuk.zip"
     check(wait(target.exists, 30), f"Kepçe kapalıyken {exe.stem} indirmesi Kepçe'ye geçti")
+    if not target.exists() and isinstance(b, Chromium):  # tarayıcı indirmeyi başlatmış mı?
+        print("  sunucu:", [x for x in json.load(urllib.request.urlopen(base + "/log")) if "file.bin" in str(x)][:3])
+        for t in b.call("Target.getTargets")["targetInfos"]:
+            print("  hedef:", t["type"], t["url"][:110])
+            if t["type"] == "service_worker" and t["url"].endswith("/background.js"):
+                sw = b.call("Target.attachToTarget", targetId=t["targetId"], flatten=True)["sessionId"]
+                print("  indirmeler:", b.call("Runtime.evaluate", sw, awaitPromise=True, returnByValue=True,
+                      expression="chrome.downloads.search({}).then(d => JSON.stringify(d.map(x => [x.url, x.state, x.filename, x.error, x.danger, x.byExtensionId])))")["result"])
+        subprocess.run(["powershell", "-c", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 1024,768; "
+                        "[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save('ekran.png')"])
     check(target.exists() and target.stat().st_size == 8000000, "dosya tam")
     check(not any(down.iterdir()), "tarayıcıda kopya kalmadı")
     go(web_base + "/yayin.html")
