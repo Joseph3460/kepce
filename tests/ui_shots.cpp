@@ -85,6 +85,16 @@ int main(int argc, char** argv) {
     if (!best) return check(false, text);
     QTest::mouseClick(window, Qt::LeftButton, {}, best->mapToScene({best->width() / 2, best->height() / 2}).toPoint());
   };
+  click("Telefona gönder");
+  shot("14-telefon");
+  if (!backend.phone()->url().isEmpty()) {
+    QFile f(out.filePath("14-telefon.txt"));
+    if (f.open(QIODevice::WriteOnly)) f.write(backend.phone()->url().toUtf8());
+  }
+  check(!backend.phone()->url().isEmpty() || PhoneShare::lanAddress().isNull(), "Telefona gönder penceresi");
+  QTest::keyClick(window, Qt::Key_Escape);
+  check(QTest::qWaitFor([&] { return backend.phone()->url().isEmpty(); }, 2000), "Pencere kapanınca paylaşım bitti");
+  QTest::qWait(400);
   backend.stopWatchingActivity();
   backend.setActivity(ActivityWatcher::Game);
   shot("13-akilli-hiz");

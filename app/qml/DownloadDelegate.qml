@@ -21,8 +21,10 @@ QQC2.ItemDelegate {
     signal removeRequested(var id, string name, string status)
     signal refreshRequested(var id, string name)
     signal scheduleRequested(var id, string name)
+    signal phoneRequested(var id)
     signal message(string text)
 
+    readonly property bool compact: width < Kirigami.Units.gridUnit * 30  // dosya adına yer kalsın
     readonly property bool running: status === "active" || status === "queued"
 
     hoverEnabled: true
@@ -111,13 +113,27 @@ QQC2.ItemDelegate {
             visible: item.status === "done"
             text: "Aç"
             icon.name: "document-open"
+            display: item.compact ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: item.compact && hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             onClicked: item.message(Backend.openFile(item.downloadId))
         }
         QQC2.Button {
             visible: item.status === "done"
             text: "Klasör"
             icon.name: "folder-open"
+            display: item.compact ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: item.compact && hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             onClicked: Backend.openFolder(item.downloadId)
+        }
+        IconButton {
+            visible: item.status === "done"
+            text: "Telefona gönder"
+            icon.name: "smartphone-symbolic"
+            onClicked: item.phoneRequested(item.downloadId)
         }
         QQC2.Button {
             visible: item.status === "error"

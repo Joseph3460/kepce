@@ -181,6 +181,7 @@ Kirigami.ApplicationWindow {
                         width: ListView.view.width
                         onRemoveRequested: (id, name, status) => removeDialog.ask(id, name, status)
                         onRefreshRequested: (id, name) => refreshDialog.ask(id, name)
+                        onPhoneRequested: id => phoneDialog.ask(id)
                         onScheduleRequested: (id, name) => scheduleDialog.ask(id, name)
                         onMessage: text => root.tell(text)
                     }
@@ -229,6 +230,7 @@ Kirigami.ApplicationWindow {
     RemoveDialog { id: removeDialog }
     ScheduleDialog { id: scheduleDialog }
     HoursDialog { id: hoursDialog }
+    PhoneDialog { id: phoneDialog }
 
     // Ctrl+V, bir yazı kutusunda değilken doğrudan link ekler.
     Shortcut {

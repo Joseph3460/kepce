@@ -10,7 +10,7 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 ## Derleme
 
-Gerekenler: C++20 derleyicisi, CMake, Ninja, libcurl, SQLite, Qt 6.7+, Kirigami. Testler için ayrıca Python 3.
+Gerekenler: C++20 derleyicisi, CMake, Ninja, libcurl, SQLite, Qt 6.7+, Kirigami, prison. Testler için ayrıca Python 3.
 Arayüzsüz derlemek için `-DKEPCE_GUI=OFF -DBUILD_TESTING=OFF` kullan.
 
 ```sh
@@ -33,7 +33,17 @@ Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
 
 ## Video indirme
 
-`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. Videonun sağ üstündeki simgeye tıkla veya video sayfasının linkini **Link ekle**'ye yapıştır. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
+`yt-dlp` ve `ffmpeg` gerekir; YouTube için ayrıca Node.js. Videonun sağ üstündeki simgeye tıkla veya video sayfasının linkini **Link ekle**'ye yapıştır. Menüdeki **Bir bölümünü indir** ile yalnızca seçtiğin aralığı alabilirsin. Kopya korumalı yayınlar inmez. Yalnızca indirme hakkın olan içerikleri indir.
+
+## Akıllı hız
+
+Oyun açıkken veya bir uygulama mikrofonu kullanırken (görüşme) indirmeler kendiliğinden yavaşlar. Ses dinlenmez; yalnızca mikrofonun kullanılıp kullanılmadığına bakılır. Ayarlar'dan kapatılabilir.
+
+## Telefona gönderme
+
+Biten indirmenin yanındaki telefon simgesi bir QR kod gösterir; aynı ağdaki telefonla okutulunca dosya iner. Eşleşmiş KDE Connect telefonuna doğrudan da gönderilebilir. QR için `prison` gerekir.
+
+Bağlantı TCP 1750-1764 aralığını kullanır. Bu aralık, KDE Connect için açılan 1714-1764'ün içindedir; güvenlik duvarında KDE Connect'e izin yoksa aralığı açman gerekir. QR aktarımı şifresizdir.
 
 ## Komut satırı
 

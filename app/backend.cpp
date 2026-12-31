@@ -173,6 +173,12 @@ void Backend::setRateLimit(qint64 bytesPerSec) {
   applySpeed();
 }
 
+QString Backend::sharePhone(qint64 id) {
+  const DownloadInfo* info = model_.find(id);
+  if (!info || info->state != State::Finished) return "Önce indirmenin bitmesi gerekiyor.";
+  return phone_.start(qs(info->finalPath.string()));
+}
+
 bool Backend::smartSpeed() const { return settings_.value("akilliHiz/acik", true).toBool(); }
 void Backend::setSmartSpeed(bool on) {
   settings_.setValue("akilliHiz/acik", on);
