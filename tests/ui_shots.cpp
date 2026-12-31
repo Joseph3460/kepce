@@ -11,6 +11,7 @@
 #include <QTest>
 
 #include "backend.h"
+#include "theme.h"
 #include "server_fixture.h"
 
 int problems = 0;
@@ -23,6 +24,7 @@ int main(int argc, char** argv) {
   qInstallMessageHandler(onMessage);
   qputenv("KEPCE_TEST", "1");
   QApplication app(argc, argv);
+  setupIcons();
   QIcon::setThemeName(argc > 2 ? argv[2] : "breeze-dark");
   const QDir out(argv[1]);
   QDir().mkpath(out.path());

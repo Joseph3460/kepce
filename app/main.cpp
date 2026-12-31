@@ -10,12 +10,12 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
-#include <QStyleHints>
 #include <QSystemTrayIcon>
 
 #include "backend.h"
 #include "browsers.h"
 #include "ipc.h"
+#include "theme.h"
 
 namespace {
 
@@ -49,12 +49,10 @@ int main(int argc, char** argv) {
   app.setApplicationVersion(KEPCE_VERSION);
   app.setDesktopFileName("io.github.joseph3460.Kepce");
 #ifdef _WIN32
-  // Yanında gelen yardımcı programlar (yt-dlp, ffmpeg) ve simgeler bulunabilsin.
+  // Yanında gelen yardımcı programlar (yt-dlp, ffmpeg) bulunabilsin.
   qputenv("PATH", (QDir::toNativeSeparators(app.applicationDirPath()) + ";" + qEnvironmentVariable("PATH")).toLocal8Bit());
-  QIcon::setThemeSearchPaths({app.applicationDirPath() + "/../share/icons", ":/icons"});
-  QIcon::setThemeName(app.styleHints()->colorScheme() == Qt::ColorScheme::Dark ? "breeze-dark" : "breeze");
-  QIcon::setFallbackThemeName("breeze");
 #endif
+  setupIcons();
   const QIcon icon = QIcon::fromTheme("io.github.joseph3460.Kepce", QIcon(":/kepce.svg"));
   app.setWindowIcon(icon);
   app.setQuitOnLastWindowClosed(false);

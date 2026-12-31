@@ -7,7 +7,7 @@ rm -rf "$out"
 cmake --install "$build" --prefix "$out"
 rm -rf "$out/share/applications"
 
-mkdir -p "$out/lib/qml/org/kde" "$out/lib/plugins" "$out/share/icons"
+mkdir -p "$out/lib/qml/org/kde" "$out/lib/plugins"
 for module in QtQml QtQuick QtCore Qt; do
   [ -d "$root/share/qt6/qml/$module" ] && cp -r "$root/share/qt6/qml/$module" "$out/lib/qml/"
 done
@@ -20,7 +20,6 @@ done
 # Kullanılmayan büyük parçalar
 rm -rf "$out"/lib/qml/QtQuick/{VirtualKeyboard,Scene2D,Scene3D,Timeline,Studio,Pdf} "$out"/lib/plugins/kf6/{kio,parts,purpose,kded}
 find "$out/lib" -name '*.dll.a' -o -name '*.debug' | xargs -r rm -f
-cp -r "$root/share/icons/breeze" "$root/share/icons/breeze-dark" "$out/share/icons/"
 printf '[Paths]\nPrefix=..\nPlugins=lib/plugins\nQmlImports=lib/qml\n' > "$out/bin/qt.conf"
 cp "$root/bin/ffmpeg.exe" "$root/bin/ffprobe.exe" "$out/bin/"
 
