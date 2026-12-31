@@ -17,9 +17,10 @@ QQC2.ScrollView {
         text: label
         Accessible.name: label + ", " + count
         // Windows stili seçili satırı vurgu rengine boyamaz; yazı okunmaz kalırdı.
-        Binding {
-            when: Qt.platform.os === "windows"
-            entry.background: Rectangle {
+        Component.onCompleted: if (Qt.platform.os === "windows") background = plainBackground.createObject(entry)
+        Component {
+            id: plainBackground
+            Rectangle {
                 radius: Kirigami.Units.cornerRadius
                 color: entry.highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
                 opacity: entry.highlighted ? 1 : entry.hovered ? 0.08 : 0
