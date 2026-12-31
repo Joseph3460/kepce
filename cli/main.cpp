@@ -250,6 +250,9 @@ int main(int argc, char** argv) {
   }
   std::signal(SIGINT, [](int) { interrupted = 1; });
   std::signal(SIGTERM, [](int) { interrupted = 1; });
+#ifdef SIGBREAK
+  std::signal(SIGBREAK, [](int) { interrupted = 1; });  // Ctrl+Break veya pencerenin kapanması
+#endif
   try {
     return run(arguments);
   } catch (const std::exception& e) {

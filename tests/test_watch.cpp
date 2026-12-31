@@ -43,12 +43,8 @@ class TestWatch : public QObject {
   void init() {
     tmp_ = std::make_unique<QTemporaryDir>();
     server_ = std::make_unique<TestServer>();
-    QFile player(path("oynatici"));
-    QVERIFY(player.open(QIODevice::WriteOnly));
-    player.write("#!/bin/sh\nprintf '%s' \"$1\" > '" + path("gecici").toUtf8() + "' && mv '" + path("gecici").toUtf8() + "' '" + path("adres").toUtf8() + "'\n");
-    player.close();
-    player.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    qputenv("KEPCE_PLAYER", path("oynatici").toUtf8());
+    qputenv("KEPCE_PLAYER", FAKE_PLAYER);
+    qputenv("FAKE_ADDRESS", path("adres").toUtf8());
     qputenv("KEPCE_YTDLP", FAKE_YTDLP);
     qputenv("FAKE_LOG", path("log").toUtf8());
     b_ = std::make_unique<Backend>(path("k.db"), path("k.conf"));

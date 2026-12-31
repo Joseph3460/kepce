@@ -27,13 +27,21 @@ class FakeDaemon : public QObject {
   }
 };
 
+#ifdef _WIN32  // < ve > Windows'ta dosya adı olamaz
+constexpr const char* kName = "Tatil & ş.mp4";
+constexpr const char* kHtmlName = "Tatil &amp; ş.mp4";
+#else
+constexpr const char* kName = "Tatil & <ş>.mp4";
+constexpr const char* kHtmlName = "Tatil &amp; &lt;ş&gt;.mp4";
+#endif
+
 class TestPhone : public QObject {
   Q_OBJECT
   std::unique_ptr<QTemporaryDir> tmp_;
   std::unique_ptr<PhoneShare> share_;
   QByteArray data_;
 
-  QString file(const QString& name = "Tatil & <ş>.mp4") {
+  QString file(const QString& name = kName) {
     QFile f(tmp_->filePath(name));
     if (!f.open(QIODevice::WriteOnly)) qFatal("test dosyası yazılamadı");
     f.write(data_);
@@ -70,7 +78,7 @@ class TestPhone : public QObject {
   void showsPageThenFile() {
     const QByteArray page = get(root_);
     QVERIFY(page.startsWith("HTTP/1.1 200"));
-    QVERIFY(page.contains("Tatil &amp; &lt;ş&gt;.mp4"));
+    QVERIFY(page.contains(kHtmlName));
     QVERIFY(page.contains((root_ + "/dosya").toUtf8()));
     QCOMPARE(share_->status(), QString("waiting"));
     const QByteArray reply = get(root_ + "/dosya");
@@ -172,7 +180,7 @@ class TestPhone : public QObject {
     QTRY_COMPARE(result.size(), 1);
     QCOMPARE(result[0][0].toString(), QString());
     QCOMPARE(phone.got.size(), 1);
-    QCOMPARE(QUrl(phone.got[0]).toLocalFile(), tmp_->filePath("Tatil & <ş>.mp4"));
+    QCOMPARE(QUrl(phone.got[0]).toLocalFile(), tmp_->filePath(kName));
     for (const char* bad : {"../kotu", "yok"}) {
       result.clear();
       share_->sendTo(bad);

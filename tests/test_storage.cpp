@@ -93,7 +93,9 @@ class TestStorage : public QObject {
       QVERIFY(r.id > 0);
       r.segments = {{0, 100, 99}};
       s.save(r);
+#ifndef _WIN32  // Windows'ta kullanıcı klasörü zaten başkalarına kapalıdır
       QCOMPARE(fs::status(dir() / "alt" / "k.db").permissions(), fs::perms::owner_read | fs::perms::owner_write);
+#endif
     }
     Store s(dir() / "alt" / "k.db");
     QVERIFY(s.loadAll() == std::vector{r});

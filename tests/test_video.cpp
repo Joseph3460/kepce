@@ -175,7 +175,9 @@ class TestVideo : public QObject {
     const QStringList files = QDir(tmp_->path()).entryList({"cerez-*"});
     QCOMPARE(files.size(), 1);
     QFile f(tmp_->filePath(files[0]));
+#ifndef _WIN32  // Windows'ta kullanıcı klasörü zaten başkalarına kapalıdır
     QCOMPARE(f.permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+#endif
     QVERIFY(f.open(QIODevice::ReadOnly));
     QCOMPARE(f.readAll(), "# Netscape HTTP Cookie File\nsite.test\tFALSE\t/\tFALSE\t0\to\tgizli\n");
     QTRY_COMPARE(state(), "active");

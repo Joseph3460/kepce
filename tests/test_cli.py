@@ -19,6 +19,11 @@ def body(size, seed=0):
     return bytes((i * 31 + (i >> 8) * 17 + (i >> 16) * 13 + seed) & 0xFF for i in range(size))
 
 
+WINDOWS = sys.platform == "win32"
+STOP = signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGINT  # Windows başka sürece Ctrl+C gönderemez
+NEW_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0
+
+
 class CliTest(unittest.TestCase):
     def setUp(self):
         self.server = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -69,9 +74,9 @@ class CliTest(unittest.TestCase):
 
     def test_interrupt_and_resume(self):
         p = subprocess.Popen([*self.args, "--limit", "1M", self.base + f"size={SIZE}&seed=5"],
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=NEW_GROUP)
         time.sleep(1)
-        p.send_signal(signal.SIGINT)
+        p.send_signal(STOP)
         _, err = p.communicate(timeout=10)
         self.assertEqual(p.returncode, 130)
         self.assertIn("--resume", err)
@@ -84,9 +89,9 @@ class CliTest(unittest.TestCase):
         self.assertIn("Yarım kalan indirme yok", r.stdout)
 
     def halfway(self, query):
-        p = subprocess.Popen([*self.args, "--limit", "1M", self.base + query], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        p = subprocess.Popen([*self.args, "--limit", "1M", self.base + query], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NEW_GROUP)
         time.sleep(1)
-        p.send_signal(signal.SIGINT)
+        p.send_signal(STOP)
         self.assertEqual(p.wait(timeout=10), 130)
 
     def test_restart_after_remote_change(self):
@@ -109,7 +114,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("Yarım kalan indirme yok", self.run_cli("--resume").stdout)
 
     def test_default_database_path(self):
-        env = os.environ | {"XDG_STATE_HOME": str(Path(self.tmp.name, "state"))}
+        env = os.environ | {("LOCALAPPDATA" if WINDOWS else "XDG_STATE_HOME"): str(Path(self.tmp.name, "state"))}
         r = subprocess.run([CLI, "-d", str(self.out), self.base + "size=10"], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(Path(self.tmp.name, "state/kepce/cli.db").exists())

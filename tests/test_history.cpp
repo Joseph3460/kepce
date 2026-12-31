@@ -63,7 +63,9 @@ class TestHistory : public QObject {
     QFile f(tmp_->filePath("gecmis.jsonl"));
     QVERIFY(f.open(QIODevice::ReadOnly));
     QVERIFY(!f.readAll().contains("cokgizli"));
+#ifndef _WIN32  // Windows'ta kullanıcı klasörü zaten başkalarına kapalıdır
     QCOMPARE(f.permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+#endif
   }
   void browserDownloadMentionsEarlierOne() {
     finish("size=5000", "a.bin");

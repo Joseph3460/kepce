@@ -1,3 +1,4 @@
+#include <QSettings>
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QJsonDocument>
@@ -132,6 +133,16 @@ class TestIpc : public QObject {
     QCOMPARE(ask({{"type", "ping"}})["ok"].toBool(), true);
   }
   void registersOnlyWithInstalledBrowsers() {
+#ifdef _WIN32
+    const QString key = "HKEY_CURRENT_USER\\Software\\Mozilla\\NativeMessagingHosts\\io.github.joseph3460.kepce";
+    if (!qEnvironmentVariableIsSet("CI")) QSKIP("gerçek kayıt defterini değiştirir");
+    QCOMPARE(registerWithBrowsers(tmp_->filePath("t"), "C:/yok/kepce-host.exe").size(), 0);
+    QCOMPARE(registerWithBrowsers(tmp_->filePath("t"), KEPCE_HOST).size(), 2);
+    QFile m(QSettings(key, QSettings::NativeFormat).value(".").toString());
+    QVERIFY(m.open(QIODevice::ReadOnly));
+    QCOMPARE(QDir::fromNativeSeparators(QJsonDocument::fromJson(m.readAll())["path"].toString()), KEPCE_HOST);
+    return;
+#endif
     const QString home = tmp_->path();
     QDir().mkpath(home + "/.mozilla");
     QDir().mkpath(home + "/.config/google-chrome");
