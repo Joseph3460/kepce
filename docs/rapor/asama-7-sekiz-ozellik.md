@@ -20,3 +20,5 @@ Sınırlar: YouTube gibi görüntüsü ve sesi ayrı inen videolar bitmeden izle
 bitişi bekleyebilir. MP4/MKV denetimi büyük hasarı bulur, çok küçük görüntü bozukluğunu kaçırabilir.
 
 Ek (eklenti 0.5.1): video simgesi, video oynarken fare 2,5 sn durunca soluklaşıp kaybolur; fare oynayınca, video durunca veya menü açıkken görünür.
+
+Ek: "Bitince kapat", KDE yavaş yanıt verince bilgisayarı artık zorla kapatmaz. Kapatma iptal edilince KDE servisinin kapandığı yalıtılmış ortamda doğrulandı.

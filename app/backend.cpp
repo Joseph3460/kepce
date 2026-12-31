@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QDBusMessage>
 #include <QDesktopServices>
 #include <QDir>
@@ -57,7 +58,7 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
     if (qEnvironmentVariableIsSet("KEPCE_TEST")) return;  // testler bilgisayarı asla kapatmasın
     // KDE açık uygulamalara kaydetme fırsatı verir.
     auto call = QDBusMessage::createMethodCall("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logoutAndShutdown");
-    if (QDBusConnection::sessionBus().call(call, QDBus::Block, 3000).type() == QDBusMessage::ErrorMessage)
+    if (needsDirectPowerOff(QDBusConnection::sessionBus().call(call, QDBus::Block, 10000)))
       QProcess::startDetached("systemctl", {"poweroff"});
   };
 
@@ -138,6 +139,11 @@ void Backend::setShutdownWhenDone(bool on) {
   shutdownIn_ = 0;
   shutdownTimer_.stop();
   emit shutdownChanged();
+}
+
+bool Backend::needsDirectPowerOff(const QDBusMessage& reply) {
+  const auto error = QDBusError(reply).type();
+  return error == QDBusError::ServiceUnknown || error == QDBusError::Disconnected;
 }
 
 void Backend::shutdownTick() {

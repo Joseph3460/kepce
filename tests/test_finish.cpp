@@ -1,4 +1,6 @@
 #include <QCryptographicHash>
+#include <QDBusError>
+#include <QDBusMessage>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -155,6 +157,12 @@ class TestFinish : public QObject {
     QTRY_COMPARE(b_->counts()["done"].toInt(), 1);
     QTest::qWait(300);
     QCOMPARE(b_->shutdownIn(), 0);
+  }
+  void slowDesktopIsNotForcedOff() {
+    const auto error = [](QDBusError::ErrorType t) { return QDBusMessage::createError(t, "deneme"); };
+    QVERIFY(Backend::needsDirectPowerOff(error(QDBusError::ServiceUnknown)));  // KDE yok
+    QVERIFY(!Backend::needsDirectPowerOff(error(QDBusError::NoReply)));        // yanıt gecikti
+    QVERIFY(!Backend::needsDirectPowerOff(QDBusMessage::createMethodCall("a.b", "/", "a.b", "c").createReply()));
   }
   void nothingToWaitFor() {
     b_->setShutdownWhenDone(true);

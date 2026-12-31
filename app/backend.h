@@ -28,6 +28,8 @@ struct BrowserDownload {
   qint64 size = -1;  // tarayıcının gördüğü boyut
 };
 
+class QDBusMessage;
+
 class Backend : public QObject {
   Q_OBJECT
   Q_PROPERTY(FilterModel* downloads READ downloads CONSTANT)
@@ -83,6 +85,8 @@ class Backend : public QObject {
   void setShutdownWhenDone(bool on);
   int shutdownIn() const { return shutdownIn_; }
   void setPowerOff(std::function<void()> powerOff) { powerOff_ = std::move(powerOff); }  // testler için
+  // Yalnızca KDE'nin kapatma servisi hiç yoksa doğrudan kapatılır; yavaş yanıtta uygulamaların kaydetme şansı korunur.
+  static bool needsDirectPowerOff(const QDBusMessage& reply);
   void shutdownTick();  // saniyede bir
   QVariantList folderRules() const;
   // Bu siteden gelenler hep bu klasöre iner; boş klasör kuralı siler. Sorun varsa metni döner.
