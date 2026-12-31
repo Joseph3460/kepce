@@ -9,7 +9,7 @@ $hata = 0
 
 foreach ($arac in "yt-dlp.exe --version", "ffmpeg.exe -version", "kepce-cli.exe --version") {
   $ad, $secenek = $arac -split " "
-  $cikti = & "$bin/$ad" $secenek 2>&1 | Select-Object -First 1
+  $cikti = @(& "$bin/$ad" $secenek 2>&1)[0]
   Write-Output "$ad -> $cikti (çıkış $LASTEXITCODE)"
   if ($LASTEXITCODE -ne 0) { $hata++ }
 }
@@ -48,7 +48,8 @@ Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process
 
 # Bütün pencerelerin görüntüsü ve gerçek tıklamalar
 Copy-Item $Shots $bin
-$env:QT_QUICK_BACKEND = "software"; $env:QT_QPA_PLATFORM = "windows"
+$env:QT_QUICK_BACKEND = "software"
+$env:PATH += ";$env:RUNNER_TEMP\msys64\ucrt64\bin"  # deneme sunucusu Python ister
 $p = Start-Process "$bin/ui_shots.exe" "$PWD/goruntuler" -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
 if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output "ui_shots zaman aşımı" }
 Get-Content o.txt, e.txt | Select-Object -First 60

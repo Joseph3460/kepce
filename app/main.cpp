@@ -84,8 +84,16 @@ int main(int argc, char** argv) {
   qmlRegisterSingletonInstance("Kepce.Backend", 1, 0, "Backend", backend.get());
   auto qml = std::make_unique<QQmlApplicationEngine>();
   if (background && QSystemTrayIcon::isSystemTrayAvailable()) qml->setInitialProperties({{"visible", false}});
+  QStringList problems;
+  const auto collect = QObject::connect(qml.get(), &QQmlEngine::warnings, &app, [&](const QList<QQmlError>& errors) {
+    for (const QQmlError& e : errors) problems << e.toString();
+  });
   qml->loadFromModule("Kepce", "Main");
-  if (qml->rootObjects().isEmpty()) return 1;
+  if (qml->rootObjects().isEmpty()) {
+    QMessageBox::critical(nullptr, "Kepçe açılamadı", "Pencere yüklenemedi. Kurulum eksik olabilir.\n\n" + problems.join('\n'));
+    return 1;
+  }
+  QObject::disconnect(collect);
   auto* window = qobject_cast<QQuickWindow*>(qml->rootObjects().first());
 
   QSystemTrayIcon tray(icon);

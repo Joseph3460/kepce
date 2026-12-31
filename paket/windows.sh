@@ -7,13 +7,11 @@ rm -rf "$out"
 cmake --install "$build" --prefix "$out"
 rm -rf "$out/share/applications"
 
-mkdir -p "$out/lib/qml/org/kde" "$out/lib/plugins"
+mkdir -p "$out/lib/qml/org" "$out/lib/plugins"
 for module in QtQml QtQuick QtCore Qt; do
   [ -d "$root/share/qt6/qml/$module" ] && cp -r "$root/share/qt6/qml/$module" "$out/lib/qml/"
 done
-for module in kirigami prison desktop qqc2desktopstyle; do
-  [ -d "$root/share/qt6/qml/org/kde/$module" ] && cp -r "$root/share/qt6/qml/org/kde/$module" "$out/lib/qml/org/kde/"
-done
+cp -r "$root/share/qt6/qml/org/kde" "$out/lib/qml/org/"
 for plugin in platforms styles imageformats iconengines tls kf6; do
   [ -d "$root/share/qt6/plugins/$plugin" ] && cp -r "$root/share/qt6/plugins/$plugin" "$out/lib/plugins/"
 done
