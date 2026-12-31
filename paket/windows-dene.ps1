@@ -1,11 +1,13 @@
-# Paketi, MSYS2 yolda yokken gerçek Windows penceresiyle dener ve görüntü alır.
-param([string]$Paket, [string]$Shots)
+﻿# Paketi, MSYS2 yolda yokken gerçek Windows penceresiyle dener ve görüntü alır.
+param([string]$Kurulum, [string]$Shots)
 $ErrorActionPreference = "Stop"
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 $env:KEPCE_TEST = "1"
 New-Item -ItemType Directory -Force goruntuler | Out-Null
-$bin = (Resolve-Path "$Paket/bin").Path
 $hata = 0
+Start-Process (Resolve-Path $Kurulum).Path "/S" -Wait
+$bin = "$env:LOCALAPPDATA\Programs\Kepce\bin"
+Write-Output "kuruldu: $(Test-Path "$bin/kepce.exe"), menü: $(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Kepçe.lnk")"
 
 foreach ($arac in "yt-dlp.exe --version", "ffmpeg.exe -version", "kepce-cli.exe --version") {
   $ad, $secenek = $arac -split " "
@@ -44,17 +46,39 @@ $resim.Save("$PWD/goruntuler/windows-ekrani.png")
 $pencere = (Get-Process kepce -ErrorAction SilentlyContinue).MainWindowTitle
 Write-Output "pencere başlığı: $pencere"
 if (-not $pencere) { $hata++ }
-Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process
+# Açıkken üstüne kurulum dosyalara dokunmamalı
+$p = Start-Process (Resolve-Path $Kurulum).Path "/S" -PassThru -Wait
+Write-Output "açıkken kurulum çıkış $($p.ExitCode) (beklenen 2)"
+if ($p.ExitCode -ne 2) { $hata++ }
+Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
+
+# Gerçek Firefox: eklenti -> köprü -> Kepçe -> yt-dlp
+$python = "$env:RUNNER_TEMP\msys64\ucrt64\bin"
+$eski = $env:PATH; $env:PATH += ";$python"; $env:PYTHONUTF8 = "1"
+& "$python/python3.exe" tests/e2e_windows.py $bin
+if ($LASTEXITCODE -ne 0) { $hata++ }
 
 # Bütün pencerelerin görüntüsü ve gerçek tıklamalar
 Copy-Item $Shots $bin
 $env:QT_QUICK_BACKEND = "software"
-$env:PATH += ";$env:RUNNER_TEMP\msys64\ucrt64\bin"  # deneme sunucusu Python ister
-$p = Start-Process "$bin/ui_shots.exe" "$PWD/goruntuler" -PassThru -NoNewWindow -RedirectStandardOutput o.txt -RedirectStandardError e.txt
-if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output "ui_shots zaman aşımı" }
-Get-Content o.txt, e.txt | Select-Object -First 60
-Write-Output "ui_shots çıkış $($p.ExitCode)"
+$isler = foreach ($gorunum in "acik", "koyu") {
+  Start-Process "$bin/ui_shots.exe" "$PWD/goruntuler/$gorunum", $gorunum -PassThru -NoNewWindow -RedirectStandardOutput "$gorunum-o.txt" -RedirectStandardError "$gorunum-e.txt"
+}
+foreach ($p in $isler) {
+  [void]$p.Handle
+  if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output "ui_shots zaman aşımı" }
+  Write-Output "ui_shots çıkış $($p.ExitCode)"
+  if ($p.ExitCode -ne 0) { $hata++ }
+}
+Get-Content *-o.txt, *-e.txt | Where-Object { $_ -notmatch "^TAMAM" } | Select-Object -First 40
 Remove-Item "$bin/ui_shots.exe" -ErrorAction SilentlyContinue
-if ($p.ExitCode -ne 0) { $hata++ }
+$env:PATH = $eski
+Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
+
+# Kaldırma
+Start-Process "$bin\..\kaldir.exe" "/S" -Wait; Start-Sleep 5
+$kalan = (Test-Path $bin) -or (Test-Path "HKCU:\Software\Mozilla\NativeMessagingHosts\io.github.joseph3460.kepce")
+Write-Output "kaldırınca geriye kalan var mı: $kalan"
+if ($kalan) { $hata++ }
 Write-Output "PAKET HATASI: $hata"
 exit $hata

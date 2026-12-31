@@ -2,3 +2,5 @@ build*/
 extension/dist/
 __pycache__/
 .superpowers/
+/kepce-windows/
+/Kepce-*-kurulum.exe

@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QIcon>
 #include <QJsonArray>
+#include <QLibraryInfo>
 #include <QMenu>
 #include <QMessageBox>
 #include <QQmlApplicationEngine>
@@ -11,6 +12,7 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
+#include <QTranslator>
 
 #include "backend.h"
 #include "browsers.h"
@@ -43,7 +45,11 @@ void openLinks(QQuickWindow* window, const QStringList& urls) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  setupIcons();
   QApplication app(argc, argv);
+  // Arayüz Türkçe; "Kapat" gibi hazır düğmeler de sistemin dilinden bağımsız Türkçe olsun.
+  QTranslator turkish;
+  if (turkish.load("qtbase_tr", QLibraryInfo::path(QLibraryInfo::TranslationsPath))) app.installTranslator(&turkish);
   app.setApplicationName("kepce");
   app.setApplicationDisplayName("Kepçe");
   app.setApplicationVersion(KEPCE_VERSION);
@@ -52,7 +58,6 @@ int main(int argc, char** argv) {
   // Yanında gelen yardımcı programlar (yt-dlp, ffmpeg) bulunabilsin.
   qputenv("PATH", (QDir::toNativeSeparators(app.applicationDirPath()) + ";" + qEnvironmentVariable("PATH")).toLocal8Bit());
 #endif
-  setupIcons();
   const QIcon icon = QIcon::fromTheme("io.github.joseph3460.Kepce", QIcon(":/kepce.svg"));
   app.setWindowIcon(icon);
   app.setQuitOnLastWindowClosed(false);

@@ -25,7 +25,7 @@ jobs:
           pacboy: >-
             gcc:p cmake:p ninja:p pkgconf:p curl:p sqlite3:p python:p
             qt6-base:p qt6-declarative:p qt6-svg:p
-            kirigami:p prison:p qqc2-desktop-style:p breeze-icons:p ffmpeg:p nodejs:p
+            kirigami:p prison:p qqc2-desktop-style:p breeze-icons:p ffmpeg:p nodejs:p nsis:p qt6-translations:p
       - name: Derle
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -54,7 +54,7 @@ jobs:
       - name: Paketi dene (geliştirme araçları olmadan)
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: ./paket/windows-dene.ps1 kepce-windows build/tests/ui_shots.exe
+        run: ./paket/windows-dene.ps1 (Get-Item Kepce-*-kurulum.exe) build/tests/ui_shots.exe
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -64,6 +64,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: kepce-windows
-          path: kepce-windows
+          name: kepce-kurulum
+          path: Kepce-*-kurulum.exe
           retention-days: 7

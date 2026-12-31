@@ -1,3 +1,6 @@
+#include <QLibraryInfo>
+#include <QStyleHints>
+#include <QTranslator>
 // Arayüzü görünmez bir ekranda açıp PNG'lerini kaydeder: ui_shots KLASÖR
 #include <QApplication>
 #include <QDir>
@@ -23,9 +26,15 @@ void onMessage(QtMsgType type, const QMessageLogContext&, const QString& text) {
 int main(int argc, char** argv) {
   qInstallMessageHandler(onMessage);
   qputenv("KEPCE_TEST", "1");
-  QApplication app(argc, argv);
   setupIcons();
+  QApplication app(argc, argv);
+#ifdef _WIN32
+  if (argc > 2 && QString(argv[2]) == "koyu") app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+#else
   QIcon::setThemeName(argc > 2 ? argv[2] : "breeze-dark");
+#endif
+  QTranslator turkish;
+  if (turkish.load("qtbase_tr", QLibraryInfo::path(QLibraryInfo::TranslationsPath))) app.installTranslator(&turkish);
   const QDir out(argv[1]);
   QDir().mkpath(out.path());
   QTemporaryDir tmp;

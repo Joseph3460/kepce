@@ -18,7 +18,7 @@ done
 # Kullanılmayan büyük parçalar
 rm -rf "$out"/lib/qml/QtQuick/{VirtualKeyboard,Scene2D,Scene3D,Timeline,Studio,Pdf} "$out"/lib/plugins/kf6/{kio,parts,purpose,kded}
 find "$out/lib" -name '*.dll.a' -o -name '*.debug' | xargs -r rm -f
-printf '[Paths]\nPrefix=..\nPlugins=lib/plugins\nQmlImports=lib/qml\n' > "$out/bin/qt.conf"
+printf '[Paths]\nPrefix=..\nPlugins=lib/plugins\nQmlImports=lib/qml\nTranslations=share/translations\n' > "$out/bin/qt.conf"
 cp "$root/bin/ffmpeg.exe" "$root/bin/ffprobe.exe" "$out/bin/"
 
 # yt-dlp'nin resmi tek dosyalık sürümü, yayımlanan özetle doğrulanarak
@@ -36,5 +36,11 @@ while :; do
     done
   [ "$(ls "$out/bin" | wc -l)" = "$before" ] && break
 done
+mkdir -p "$out/share/translations"
+cp "$root/share/qt6/translations/qtbase_tr.qm" "$out/share/translations/"
 cp LICENSE "$out/"
 du -sh "$out"; du -sh "$out"/*/* | sort -h | tail -8
+
+surum=$(sed -n 's/^project(kepce VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+makensis -V2 "-DKAYNAK=$(cygpath -w "$PWD/$out")" "-DCIKTI=$(cygpath -w "$PWD/Kepce-$surum-kurulum.exe")" "-DSURUM=$surum" paket/kepce.nsi
+ls -la Kepce-*-kurulum.exe

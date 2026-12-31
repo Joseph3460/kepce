@@ -16,6 +16,15 @@ QQC2.ScrollView {
         Layout.fillWidth: true
         text: label
         Accessible.name: label + ", " + count
+        // Windows stili seçili satırı vurgu rengine boyamaz; yazı okunmaz kalırdı.
+        Binding {
+            when: Qt.platform.os === "windows"
+            entry.background: Rectangle {
+                radius: Kirigami.Units.cornerRadius
+                color: entry.highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                opacity: entry.highlighted ? 1 : entry.hovered ? 0.08 : 0
+            }
+        }
         contentItem: RowLayout {
             spacing: Kirigami.Units.smallSpacing * 2
             Kirigami.Icon {
