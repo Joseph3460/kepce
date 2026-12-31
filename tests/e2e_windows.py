@@ -1,16 +1,19 @@
 """Kurulu Kepçe'yi Windows'ta gerçek Firefox ile dener. Yalnızca atılacak bir makinede (CI) çalıştır:
-kullanıcının gerçek Kepçe ayarını değiştirir. Kullanım: e2e_windows.py KURULU_BIN_KLASORU"""
+kullanıcının gerçek Kepçe ayarını değiştirir. Kullanım: e2e_windows.py KURULU_BIN_KLASORU [TARAYICI_EXE]"""
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
+import queue
 from pathlib import Path
 
 from marionette import Marionette, wait
 
 assert os.environ.get("CI"), "yalnızca CI'da çalışır"
 ROOT, bin_dir = Path(__file__).resolve().parent.parent, Path(sys.argv[1])
+exe = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(r"C:\Program Files\Mozilla Firefox\firefox.exe")
 home = Path(tempfile.mkdtemp())
 down, kepce_dir, site, profile = (home / n for n in ("tarayici", "Kepçe İndirilenler", "site", "profil"))
 for d in (down, kepce_dir, site, profile):
@@ -39,32 +42,80 @@ web = subprocess.Popen([sys.executable, "-u", "-m", "http.server", "0", "--bind"
                        stderr=subprocess.DEVNULL, text=True)
 web_base = "http://127.0.0.1:" + web.stdout.readline().split(" port ")[1].split()[0]
 
-prefs = {"browser.download.folderList": 2, "browser.download.dir": str(down), "marionette.port": 28282, "app.update.enabled": False,
-         "browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "browser.aboutwelcome.enabled": False, "browser.startup.page": 0,
-         "browser.startup.homepage": "about:blank", "browser.newtabpage.enabled": False}
-(profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
-firefox = subprocess.Popen([r"C:\Program Files\Mozilla Firefox\firefox.exe", "--headless", "--marionette", "--no-remote", "--profile", profile],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-m = Marionette(28282)
-m.call("WebDriver:NewSession", capabilities={"alwaysMatch": {"pageLoadStrategy": "none"}})
-m.call("Addon:Install", path=str(bin_dir.parent / "share/kepce/eklenti/kepce-firefox.xpi"), temporary=True)
+class Firefox:
+    def __init__(self):
+        prefs = {"browser.download.folderList": 2, "browser.download.dir": str(down), "marionette.port": 28282, "app.update.enabled": False,
+                 "browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False,
+                 "browser.aboutwelcome.enabled": False, "browser.startup.page": 0, "browser.startup.homepage": "about:blank",
+                 "browser.newtabpage.enabled": False}
+        (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+        self.p = subprocess.Popen([exe, "--headless", "--marionette", "--no-remote", "--profile", profile],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.m = Marionette(28282)
+        self.m.call("WebDriver:NewSession", capabilities={"alwaysMatch": {"pageLoadStrategy": "none"}})
+        self.m.call("Addon:Install", path=str(bin_dir.parent / "share/kepce/eklenti/kepce-firefox.xpi"), temporary=True)
+
+    def go(self, url):
+        self.m.call("WebDriver:ExecuteScript", script=f"setTimeout(() => location.href = {json.dumps(url)}, 50)", args=[])
+
+    def click(self, x, y):
+        steps = [{"type": "pointerMove", "x": x - 3, "y": y, "duration": 0}, {"type": "pause", "duration": 150},
+                 {"type": "pointerMove", "x": x, "y": y, "duration": 0}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]
+        self.m.call("WebDriver:PerformActions",
+                    actions=[{"type": "pointer", "id": "fare", "parameters": {"pointerType": "mouse"}, "actions": steps}])
+
+    def close(self):
+        self.p.terminate()
+
+
+class Chromium:
+    def __init__(self):
+        (profile / "Default").mkdir()
+        (profile / "Default/Preferences").write_text(json.dumps({"download": {"default_directory": str(down)}}))
+        self.p = subprocess.Popen(["node", ROOT / "tests/cdp_pipe.mjs", exe, "--headless=new", "--no-first-run", f"--user-data-dir={profile}",
+                                   "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "about:blank"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.n, self.replies = 0, queue.Queue()
+        threading.Thread(target=lambda: [self.replies.put(json.loads(line)) for line in self.p.stdout], daemon=True).start()
+        print("sürüm", self.call("Browser.getVersion")["product"], flush=True)
+        self.call("Extensions.loadUnpacked", path=str(bin_dir.parent / "share/kepce/eklenti/chrome"))
+
+    def call(self, method, session=None, **params):
+        self.n += 1
+        self.p.stdin.write(json.dumps({"id": self.n, "method": method, "params": params} | ({"sessionId": session} if session else {})) + "\n")
+        self.p.stdin.flush()
+        while True:
+            reply = self.replies.get(timeout=30)
+            if reply.get("id") == self.n:
+                if "error" in reply:
+                    raise RuntimeError(reply["error"])
+                return reply["result"]
+
+    def go(self, url):
+        page = self.call("Target.createTarget", url=url)
+        self.page = page["targetId"]
+
+    def click(self, x, y):
+        session = self.call("Target.attachToTarget", targetId=self.page, flatten=True)["sessionId"]
+        for dx in (-3, 0):
+            self.call("Input.dispatchMouseEvent", session, type="mouseMoved", x=x + dx, y=y)
+            wait(lambda: False, 0.15)
+        for kind in ("mousePressed", "mouseReleased"):
+            self.call("Input.dispatchMouseEvent", session, type=kind, x=x, y=y, button="left", clickCount=1)
+
+    def close(self):
+        self.p.stdin.close()
+
+
+b = Firefox() if exe.stem == "firefox" else Chromium()
 wait(lambda: False, 2)
-
-
-def go(url):
-    m.call("WebDriver:ExecuteScript", script=f"setTimeout(() => location.href = {json.dumps(url)}, 50)", args=[])
-
-
-def click(x, y):
-    steps = [{"type": "pointerMove", "x": x - 3, "y": y, "duration": 0}, {"type": "pause", "duration": 150},
-             {"type": "pointerMove", "x": x, "y": y, "duration": 0}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]
-    m.call("WebDriver:PerformActions", actions=[{"type": "pointer", "id": "fare", "parameters": {"pointerType": "mouse"}, "actions": steps}])
+go, click = b.go, b.click
 
 
 try:
     go(base + "/file.bin?type=application/zip&cd=attachment;%20filename=buyuk.zip&size=8000000&rate=1000000")
     target = kepce_dir / "buyuk.zip"
-    check(wait(target.exists, 30), "Kepçe kapalıyken Firefox indirmesi Kepçe'ye geçti")
+    check(wait(target.exists, 30), f"Kepçe kapalıyken {exe.stem} indirmesi Kepçe'ye geçti")
     check(target.exists() and target.stat().st_size == 8000000, "dosya tam")
     check(not any(down.iterdir()), "tarayıcıda kopya kalmadı")
     go(web_base + "/yayin.html")
@@ -82,7 +133,7 @@ try:
                              capture_output=True, text=True).stdout)
     print("  inenler:", sorted(p.name for p in kepce_dir.iterdir()))
 finally:
-    firefox.terminate()
+    b.close()
     web.terminate()
     server.stdin.close()
 print("SONUÇ hata:", failures)

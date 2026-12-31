@@ -1,5 +1,5 @@
 name: Windows hızlı deneme
-# Derlemeden, önceki çalışmanın kurulum dosyasıyla Firefox denemesi. Çalışma numarası paket/deneme-no içinde.
+# Derlemeden, önceki çalışmanın kurulum dosyasıyla tarayıcı denemesi. Çalışma numarası paket/deneme-no içinde.
 on:
   push:
     branches: [windows-deneme]
@@ -9,7 +9,7 @@ permissions:
 jobs:
   dene:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Dene
@@ -24,9 +24,31 @@ jobs:
           $bin = "$env:LOCALAPPDATA\Programs\Kepce\bin"
           foreach ($i in 1, 2) { Measure-Command { & "$bin\yt-dlp.exe" --version | Out-Host } | % { "yt-dlp açılış: $($_.TotalSeconds) sn" } }
           Start-Process "$bin\kepce.exe" "--background"; Start-Sleep 5; Get-Process kepce | Stop-Process -Force; Start-Sleep 1
-          $p = Start-Process python "-u tests/e2e_windows.py `"$bin`"" -PassThru -NoNewWindow -RedirectStandardOutput o.log -RedirectStandardError e.log
-          [void]$p.Handle
-          if (-not $p.WaitForExit(200000)) { $p.Kill(); "zaman aşımı" }
-          Get-Content o.log, e.log
-          Get-Process firefox, kepce -ErrorAction SilentlyContinue | Stop-Process -Force
-          exit $p.ExitCode
+          choco install brave vivaldi -y --no-progress | Select-String "installed|failed|ERROR" | Select-Object -Last 4
+          $adaylar = @(
+            "C:\Program Files\Mozilla Firefox\firefox.exe",
+            "C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            "C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\Application\brave.exe",
+            "$env:LOCALAPPDATA\Vivaldi\Application\vivaldi.exe",
+            "C:\Program Files\Vivaldi\Application\vivaldi.exe")
+          $hata = 0
+          foreach ($exe in $adaylar) {
+            if (-not (Test-Path $exe)) { "YOK $exe"; continue }
+            "=== $exe"
+            $p = Start-Process python "-u tests/e2e_windows.py `"$bin`" `"$exe`"" -PassThru -NoNewWindow -RedirectStandardOutput o.log -RedirectStandardError e.log
+            [void]$p.Handle
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); "zaman aşımı" }
+            Get-Content o.log, e.log | Select-Object -Last 30
+            if ($p.ExitCode -ne 0) { $hata++ }
+            Get-Process kepce, node, ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
+          "=== YouTube (yalnızca okuma)"
+          $yt = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          "Node olmadan:"; & "$bin\yt-dlp.exe" --ignore-config --simulate -f "bv*+ba/b" --print "%(title)s %(format_id)s" $yt 2>&1 | Select-Object -Last 5
+          "Node ile:"; & "$bin\yt-dlp.exe" --ignore-config --simulate --js-runtimes node -f "bv*+ba/b" --print "%(title)s %(format_id)s" $yt 2>&1 | Select-Object -Last 5
+          "=== yt-dlp kendini güncelleyebiliyor mu"; & "$bin\yt-dlp.exe" -U 2>&1 | Select-Object -Last 3
+          "BAŞARISIZ TARAYICI: $hata"
+          exit $hata
