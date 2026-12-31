@@ -18,7 +18,7 @@
 
 ## İlk kurulum
 
-1. Kepçe'yi [README'deki komutlarla](../README.md#derleme) kur ve uygulama menüsünden aç.
+1. Kepçe'yi [kurulum adımlarıyla](KURULUM.md) kur ve uygulama menüsünden aç.
 2. Sağ üstteki **Ayarlar** düğmesinden indirme klasörünü seç.
 3. [Tarayıcı eklentisini](#tarayıcı-eklentisi) kur.
 

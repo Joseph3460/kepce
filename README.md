@@ -10,18 +10,21 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 **[Kullanım rehberi](docs/REHBER.md):** bütün özellikler ve nasıl kullanıldıkları.
 
-## Derleme
+## Kurulum
 
-Gerekenler: C++20 derleyicisi, CMake, Ninja, libcurl, SQLite, Qt 6.7+, Kirigami, prison. Testler için ayrıca Python 3.
-Arayüzsüz derlemek için `-DKEPCE_GUI=OFF -DBUILD_TESTING=OFF` kullan.
+| Linux | Windows | macOS |
+|---|---|---|
+| Çalışıyor | Henüz yok | Henüz yok |
+
+Arch, Fedora, Debian ve Ubuntu için adım adım: **[Kurulum](docs/KURULUM.md)**. Gerekenler kuruluysa:
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build
 cmake --install build --prefix ~/.local   # uygulama menüsüne ekler
 ```
 
-Testleri istemiyorsan ilk komuta `-DBUILD_TESTING=OFF` ekle.
+Arayüzsüz derlemek için ilk komuta `-DKEPCE_GUI=OFF` ekle. Testler için `-DBUILD_TESTING=OFF` yazma; ayrıca Python 3 gerekir.
 
 ## Tarayıcı eklentisi
 
