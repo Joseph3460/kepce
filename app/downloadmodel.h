@@ -16,7 +16,7 @@ class DownloadModel : public QAbstractListModel {
     StateRole,     // "active", "queued", "scheduled", "paused", "done", "error"
     ProgressRole,  // 0–1; bilinmiyorsa -1
     DetailRole,    // "30 MB/sn · 1 dk 12 sn kaldı · 120 MB / 400 MB"
-    FixRole,       // hatada önerilen çözüm: "retry", "refresh", "restart"
+    FixRole,       // hatada önerilen çözüm: "retry", "refresh", "restart", "update"
     IconRole,
     CategoryRole,
     UrlRole,
@@ -37,13 +37,18 @@ class DownloadModel : public QAbstractListModel {
   const std::vector<kepce::DownloadInfo>& all() const { return rows_; }
   // "scheduled" satırların metni; saatler arka uçta tutulur.
   void setScheduleText(std::function<QString(qint64)> text) { scheduleText_ = std::move(text); }
+  // Güncellenebilen yt-dlp varsa: label boş değilse eskimiş olabilecek hatalarda güncelleme önerilir.
+  void setUpdate(bool supported, const QString& label);
   void refreshScheduled();
   static bool isWatchable(const kepce::DownloadInfo& info);
   static kepce::Category categoryOf(const kepce::DownloadInfo& info);
 
  private:
+  bool maybeOutdated(const kepce::DownloadInfo& info) const;
   int rowOf(qint64 id) const;
   std::function<QString(qint64)> scheduleText_;
+  bool updatable_ = false;
+  QString updateLabel_;
   std::vector<kepce::DownloadInfo> rows_;  // id'ye göre azalan
 };
 

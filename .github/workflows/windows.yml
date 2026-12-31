@@ -61,6 +61,8 @@ jobs:
       - name: Paketi dene (geliştirme araçları olmadan)
         if: ${{ !cancelled() }}
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./paket/windows-dene.ps1 (Get-Item Kepce-*-kurulum.exe) build/tests/ui_shots.exe
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

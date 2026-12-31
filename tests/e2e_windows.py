@@ -65,6 +65,9 @@ class Firefox:
         self.m.call("WebDriver:PerformActions",
                     actions=[{"type": "pointer", "id": "fare", "parameters": {"pointerType": "mouse"}, "actions": steps}])
 
+    def width(self):
+        return self.m.call("WebDriver:ExecuteScript", script="return innerWidth", args=[])["value"]
+
     def close(self):
         self.p.terminate()
 
@@ -105,6 +108,10 @@ class Chromium:
         for kind in ("mousePressed", "mouseReleased"):
             self.call("Input.dispatchMouseEvent", session, type=kind, x=x, y=y, button="left", clickCount=1)
 
+    def width(self):
+        session = self.call("Target.attachToTarget", targetId=self.page, flatten=True)["sessionId"]
+        return self.call("Runtime.evaluate", session, expression="innerWidth")["result"]["value"]
+
     def screenshot(self, path):
         session = self.call("Target.attachToTarget", targetId=self.page, flatten=True)["sessionId"]
         Path(path).write_bytes(base64.b64decode(self.call("Page.captureScreenshot", session)["data"]))
@@ -137,9 +144,10 @@ try:
     wait(lambda: False, 3)
     if isinstance(b, Chromium):
         b.screenshot(f"ekran-{exe.stem}.png")
-    click(617, 23)
+    right = min(640, b.width())  # dar pencerede simge görünen kenara yaslanır
+    click(right - 23, 23)
     wait(lambda: False, 1)
-    click(580, 62)
+    click(right - 60, 62)
     check(wait(lambda: list(kepce_dir.glob("*.mp4")), 60), "video simgesi yt-dlp ile indirdi")
     if not list(kepce_dir.glob("*.mp4")):
         for f in Path(os.environ["LOCALAPPDATA"]).glob("**/kepce/videolar.json"):

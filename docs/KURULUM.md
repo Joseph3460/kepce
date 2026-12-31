@@ -87,6 +87,8 @@ Windows 10 (1809) veya 11, 64 bit. **Deneme sürümüdür.**
 `yt-dlp` ve `ffmpeg` kurulumun içinde gelir. YouTube için ayrıca [Node.js](https://nodejs.org) kurman gerekebilir.
 
 - **Güncelleme:** Kepçe'den çık, yeni kurulum dosyasını aç.
+- **Video indirici:** Siteler değişince `yt-dlp` eskiyebilir. Video inmezse satırda **Güncelle** düğmesi çıkar. Kendiliğinden güncellensin istersen Ayarlar → Video indirici.
+- **Vivaldi:** Tarayıcı indirmeden önce kendisi sorar; **Save**'e basınca dosya Kepçe'ye geçer.
 - **Kaldırma:** Ayarlar → Uygulamalar → Kepçe. İndirdiklerin, ayarların ve geçmişin kalır.
 
 Linux'tan farkları: telefona gönderme yalnızca QR kodla çalışır. Oyun algılama yalnızca tam ekran oyunları görür. `.gz`, `.xz`, `.bz2` ve `.zst` dosyaları kendi içinden denetlenemez.

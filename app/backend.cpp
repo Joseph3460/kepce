@@ -103,6 +103,26 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
     watcher_ = std::make_unique<ActivityWatcher>();
     connect(watcher_.get(), &ActivityWatcher::checked, this, &Backend::setActivity);
   }
+  model_.setUpdate(updaterSupported(), {});
+  connect(&updater_, &ToolUpdater::changed, this, [this] {
+    videos_->setBlocked(updater_.busy());
+    model_.setUpdate(updaterSupported(), updateLabel());
+    emit updateChanged();
+    updateIfIdle();
+  });
+  connect(videos_.get(), &VideoJobs::runningChanged, this, &Backend::updateIfIdle);
+  connect(&updater_, &ToolUpdater::finished, this, [this](bool ok) {
+    const qint64 id = std::exchange(retryAfterUpdate_, 0);
+    if (ok && id && model_.find(id)) resume(id);
+    if (id) emit updateFinished(ok ? "Video indirici güncellendi, video yeniden deneniyor." : "Güncellenemedi, eski sürüm duruyor. İnternetini denetleyip yeniden dene.");
+  });
+  if (updaterSupported()) {
+    connect(&updateTimer_, &QTimer::timeout, this, [this] {
+      updateTimer_.start(24 * 3600 * 1000);
+      if (autoUpdate()) updater_.check(true);
+    });
+    updateTimer_.start(60 * 1000);  // açılışı yavaşlatmasın
+  }
   connect(this, &Backend::summaryChanged, this, &Backend::watchIfNeeded);
   watchIfNeeded();
   scheduleTimer_.start(15000);  // kısa aralık: uykudan uyanınca kaçan zaman hemen yakalansın
@@ -122,6 +142,7 @@ void Backend::apply(const DownloadInfo& info) {
       recordFinished(info);
       emit downloadFinished(info.id, qs(info.name));
     }
+    if (info.state == State::Error && info.video && VideoJobs::mayBeOutdated(qs(info.note))) updater_.check();
     if (info.state == State::Error)
       emit downloadFailed(info.id, qs(info.name), qs(info.note.empty() ? errorText(info.error, info.httpStatus) : info.note));
   }
@@ -332,6 +353,30 @@ QString Backend::sharePhone(qint64 id) {
   const DownloadInfo* info = model_.find(id);
   if (!info || info->state != State::Finished) return "Önce indirmenin bitmesi gerekiyor.";
   return phone_.start(qs(info->finalPath.string()));
+}
+
+bool Backend::autoUpdate() const { return settings_.value("videoIndirici/kendiliginden", false).toBool(); }
+
+void Backend::setAutoUpdate(bool on) {
+  settings_.setValue("videoIndirici/kendiliginden", on);
+  emit settingsChanged();
+  if (on) updater_.check(true);
+  updateIfIdle();
+}
+
+void Backend::updateIfIdle() {
+  if (!autoUpdate() || updater_.busy() || updater_.available().isEmpty() || updater_.available() == failedUpdate_) return;
+  if (videos_->running() > 0 || playlist_.loading()) return;
+  failedUpdate_ = updater_.available();  // başarırsa zaten önerilmez
+  updater_.update();
+}
+
+QString Backend::updateAndRetry(qint64 id) {
+  if (updater_.busy()) return "Güncelleme sürüyor.";
+  if (videos_->running() > 0 || playlist_.loading()) return "Önce inen videoların bitmesini bekle.";
+  retryAfterUpdate_ = id;
+  updater_.update();
+  return {};
 }
 
 bool Backend::smartSpeed() const { return settings_.value("akilliHiz/acik", true).toBool(); }

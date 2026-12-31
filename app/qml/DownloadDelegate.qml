@@ -140,10 +140,12 @@ QQC2.ItemDelegate {
         }
         QQC2.Button {
             visible: item.status === "error"
-            text: item.fix === "refresh" ? "Linki yenile" : item.fix === "restart" ? "Baştan indir" : "Tekrar dene"
+            enabled: item.fix !== "update" || !Backend.updating
+            text: item.fix === "update" ? Backend.updateLabel : item.fix === "refresh" ? "Linki yenile" : item.fix === "restart" ? "Baştan indir" : "Tekrar dene"
             icon.name: item.fix === "refresh" ? "edit-link" : "view-refresh"
             onClicked: {
-                if (item.fix === "refresh") item.refreshRequested(item.downloadId, item.name);
+                if (item.fix === "update") item.message(Backend.updateAndRetry(item.downloadId));
+                else if (item.fix === "refresh") item.refreshRequested(item.downloadId, item.name);
                 else if (item.fix === "restart") Backend.restart(item.downloadId);
                 else Backend.resume(item.downloadId);
             }

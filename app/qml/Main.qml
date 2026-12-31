@@ -282,6 +282,11 @@ Kirigami.ApplicationWindow {
     CheckDialog { id: checkDialog }
     ShutdownDialog {}
 
+    Connections {
+        target: Backend
+        function onUpdateFinished(message) { root.tell(message); }
+    }
+
     // Ctrl+V, bir yazı kutusunda değilken doğrudan link ekler.
     Shortcut {
         sequences: [StandardKey.New, StandardKey.Paste]

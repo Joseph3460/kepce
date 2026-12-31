@@ -23,6 +23,7 @@ constexpr const char* kPreparing = "Video hazırlanıyor…";
 constexpr const char* kClipping = "Seçilen bölüm indiriliyor…";
 constexpr const char* kSound = "Sesi indiriliyor…";
 constexpr const char* kMerging = "Birleştiriliyor…";
+constexpr const char* kMaybeOutdated = "Video indirilemedi. Site değişmiş olabilir; yt-dlp'yi güncellemeyi dene.";
 constexpr const char* kNoVideo = "Bu sayfada indirilebilir video bulunamadı.";
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
@@ -152,7 +153,14 @@ QString VideoJobs::errorText(const QString& text) {
   if (has("timed out") || has("resolve") || has("Unable to download webpage") || has("Connection"))
     return "Bağlantı kurulamadı veya koptu.";
   if (has("ffmpeg")) return "Görüntü ve ses birleştirilemedi (ffmpeg gerekli).";
-  return "Video indirilemedi. Site değişmiş olabilir; yt-dlp'yi güncellemeyi dene.";
+  return kMaybeOutdated;
+}
+
+bool VideoJobs::mayBeOutdated(const QString& note) { return note == kMaybeOutdated || note == kNoVideo; }
+
+void VideoJobs::setBlocked(bool blocked) {
+  blocked_ = blocked;
+  start();
 }
 
 QString VideoJobs::workDir(const Job& job) const {
@@ -229,6 +237,7 @@ void VideoJobs::add(qint64 id, const VideoRequest& request, const QString& folde
 }
 
 void VideoJobs::start() {
+  if (blocked_) return;
   bool changed = false;
   for (auto& [id, job] : jobs_) {
     if (running() >= kMaxRunning) break;

@@ -5,6 +5,21 @@ import sys
 import time
 
 args = sys.argv[1:]
+state = os.environ.get("FAKE_VERSION", "")  # kurulu sürümün yazdığı dosya
+if args == ["--version"]:
+    print(open(state).read().strip())
+    sys.exit(0)
+if "-U" in args:
+    program, mode = os.environ["KEPCE_YTDLP"], os.environ["FAKE_UPDATE"]
+    time.sleep(0.3)
+    if mode == "bozuk":  # inen dosya çalışmıyor
+        os.rename(program, program + ".old")
+        with open(program, "w") as f:
+            f.write("bozuk")
+    if mode == "ok":
+        with open(state, "w") as f:
+            f.write("2027.01.05")
+    sys.exit(1 if mode == "ag" else 0)
 url = args[-1]
 assert args[-2] == "--", "adres '--' ardından gelmeli"
 work = os.path.dirname(args[args.index("-o") + 1]) if "-o" in args else ""
@@ -16,6 +31,9 @@ def say(text):
     print(text, flush=True)
 
 
+if url.endswith("eskimis") and open(state).read() != "2027.01.05":
+    print("ERROR: [site] 1: Unable to extract player response", file=sys.stderr)
+    sys.exit(1)
 for word, error in (("drm", "This video is DRM protected"), ("desteksiz", "Unsupported URL: x"),
                     ("atlamasiz", "ffmpeg exited with code 183"), ("giris", "Sign in to confirm your age"), ("ag", "Unable to download webpage: timed out")):
     if url.endswith(word):

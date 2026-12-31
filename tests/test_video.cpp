@@ -29,6 +29,7 @@ class TestVideo : public QObject {
  private slots:
   void init() {
     tmp_ = std::make_unique<QTemporaryDir>();
+    qunsetenv("KEPCE_YTDLP_RELEASES");
     qputenv("KEPCE_YTDLP", FAKE_YTDLP);
     qputenv("FAKE_LOG", tmp_->filePath("log").toUtf8());
     open();
@@ -305,6 +306,90 @@ class TestVideo : public QObject {
     b_->addVideo("https://video.test/tahminyavas", "", "best");
     QTRY_VERIFY(row(0, DownloadModel::ProgressRole).toDouble() > 0.5);
     QCOMPARE(state(), "active");
+  }
+  // Güncellenebilir, eski bir yt-dlp kurar.
+  void oldTool(TestServer& server, const char* update) {
+    b_.reset();
+    const QString tool = tmp_->filePath(QFileInfo(FAKE_YTDLP).fileName());
+    QVERIFY(QFile::copy(FAKE_YTDLP, tool));
+    QFile version(tmp_->filePath("surum")), release(tmp_->filePath("yayin.json"));
+    QVERIFY(version.open(QIODevice::WriteOnly) && release.open(QIODevice::WriteOnly));
+    version.write("2026.12.12");
+    release.write(R"({"tag_name":"2027.01.05","assets":[{"name":"yt-dlp","size":1},{"name":"yt-dlp.exe","size":23400000}]})");
+    qputenv("KEPCE_YTDLP", tool.toUtf8());
+    qputenv("FAKE_VERSION", version.fileName().toUtf8());
+    qputenv("FAKE_UPDATE", update);
+    qputenv("KEPCE_YTDLP_RELEASES", QByteArray::fromStdString(server.url("file=" + release.fileName().toStdString())));
+    version.close();
+    release.close();
+    open();
+  }
+  QString fix() const { return row(0, DownloadModel::FixRole).toString(); }
+  void outdatedToolIsUpdatedOnRequest() {
+    TestServer server;
+    oldTool(server, "ok");
+    b_->addVideo("https://video.test/eskimis", "", "best");
+    QTRY_COMPARE(fix(), "update");
+    QCOMPARE(b_->updateLabel(), QString("Güncelle (23 MB)"));
+    QVERIFY(detail().contains("eskimiş"));
+    QCOMPARE(b_->updateAndRetry(id()), QString());
+    QVERIFY(b_->updating());
+    b_->addVideo("https://video.test/2", "", "best");
+    QCOMPARE(state(), "queued");  // güncelleme sürerken yeni video başlamaz
+    QTRY_COMPARE(b_->counts()["done"].toInt(), 2);
+    QCOMPARE(b_->updateLabel(), QString());
+    QVERIFY(!QFile::exists(qEnvironmentVariable("KEPCE_YTDLP") + ".eski"));
+  }
+  void brokenUpdateIsRolledBack_data() {
+    QTest::addColumn<QByteArray>("mode");
+    QTest::newRow("dosya bozuk") << QByteArray("bozuk");
+    QTest::newRow("internet yok") << QByteArray("ag");
+  }
+  void brokenUpdateIsRolledBack() {
+    QFETCH(QByteArray, mode);
+    TestServer server;
+    oldTool(server, mode.constData());
+    QSignalSpy finished(b_.get(), &Backend::updateFinished);
+    b_->addVideo("https://video.test/eskimis", "", "best");
+    QTRY_COMPARE(fix(), "update");
+    b_->updateAndRetry(id());
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(finished[0][0].toString().contains("eski sürüm duruyor"));
+    QCOMPARE(fix(), "update");
+    b_->addVideo("https://video.test/2", "", "best");
+    QTRY_COMPARE(state(), "done");  // eski sürüm çalışıyor
+  }
+  void doesNotUpdateWhileDownloading() {
+    TestServer server;
+    oldTool(server, "ok");
+    b_->addVideo("https://video.test/eskimis", "", "best");
+    QTRY_COMPARE(fix(), "update");
+    b_->addVideo("https://video.test/yavas", "", "best");
+    QTRY_COMPARE(state(), "active");
+    QVERIFY(b_->updateAndRetry(id(1)).contains("bitmesini bekle"));
+    QVERIFY(!b_->updating());
+  }
+  void updatesByItselfOnlyWhenAsked() {
+    TestServer server;
+    oldTool(server, "ok");
+    QVERIFY(!b_->autoUpdate());
+    b_->addVideo("https://video.test/1", "", "best");
+    QTRY_COMPARE(state(), "done");
+    QCOMPARE(server.log().size(), 0);  // istenmeden internete sorulmaz
+    b_->setAutoUpdate(true);
+    QTRY_VERIFY(QFile::exists(tmp_->filePath("surum")) && [&] {
+      QFile f(tmp_->filePath("surum"));
+      return f.open(QIODevice::ReadOnly) && f.readAll() == "2027.01.05";
+    }());
+  }
+  void loginErrorDoesNotSuggestUpdate() {
+    TestServer server;
+    oldTool(server, "ok");
+    b_->addVideo("https://video.test/giris", "", "best");
+    QTRY_COMPARE(state(), "error");
+    QTest::qWait(300);
+    QCOMPARE(fix(), "retry");
+    QCOMPARE(server.log().size(), 0);
   }
   void outputEncodingIsFixed() {
     b_->addVideo("https://video.test/1", "", "best", "now");

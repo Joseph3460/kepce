@@ -69,6 +69,23 @@ Kirigami.Dialog {
             onClicked: applicationWindow().tell(Backend.openExtensionFolder())
         }
 
+        QQC2.CheckBox {
+            Kirigami.FormData.label: "Video indirici:"
+            visible: Backend.updaterSupported
+            text: "Kendiliğinden güncelle"
+            checked: Backend.autoUpdate
+            onToggled: Backend.autoUpdate = checked
+        }
+        QQC2.Label {
+            visible: Backend.updaterSupported
+            Layout.fillWidth: true
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+            wrapMode: Text.Wrap
+            font: Kirigami.Theme.smallFont
+            opacity: 0.75
+            text: "Kapalıyken yalnızca bir video inmeyince sorulur. Ayda bir kadar gelir, yaklaşık 23 MB'tır."
+        }
+
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: "Gelişmiş"

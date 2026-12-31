@@ -244,6 +244,6 @@ Biten indirmeye sağ tıkla → **Dosyayı denetle…**
 
 - **Video simgesi çıkmıyor:** Fareyi videonun üstünde oynat. Olmazsa eklenti penceresinde simgenin ve sitenin açık olduğuna bak. Çok küçük videolarda simge çıkmaz.
 - **Eklenti Kepçe'ye ulaşamıyor:** Kepçe'yi bir kez uygulama menüsünden aç, tarayıcıyı yeniden başlat.
-- **Video inmiyor:** `yt-dlp`'yi güncelle; siteler sık değişir.
+- **Video inmiyor:** Siteler sık değişir. Windows'ta satırda çıkan **Güncelle** düğmesine bas; Linux'ta sistemini güncelle.
 - **İndirme başlamıyor:** Alttaki **Saatler** aralığına ve aynı anda inecek dosya sayısına bak.
 - **Güncellemeden sonra yeni özellikler yok:** Tepsiden **Çık** deyip Kepçe'yi yeniden aç.

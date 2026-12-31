@@ -39,6 +39,13 @@ int main(int argc, char** argv) {
   QDir().mkpath(out.path());
   QTemporaryDir tmp;
   TestServer server;
+  const auto write = [&](const char* name, const QByteArray& text) {
+    QFile f(tmp.filePath(name));
+    if (f.open(QIODevice::WriteOnly)) f.write(text);
+    return f.fileName();
+  };
+  const QString release = write("yayin.json", R"({"tag_name":"2027.01.05","assets":[{"name":"yt-dlp.exe","size":23400000}]})");
+  qputenv("KEPCE_YTDLP_RELEASES", QByteArray::fromStdString(server.url("file=" + release.toStdString())));
   Backend backend(tmp.filePath("k.db"), tmp.filePath("k.conf"));
   backend.setDownloadFolder(tmp.filePath("İndirilenler"));
   QQuickStyle::setStyle("org.kde.desktop");
@@ -219,6 +226,20 @@ int main(int argc, char** argv) {
     backend.remove(backend.downloads()->index(0, 0).data(DownloadModel::IdRole).toLongLong(), false);
   QTest::keyClick(window, Qt::Key_Escape);
   QTest::qWait(400);
+  // Eskimiş video indirici: satırdaki düğme günceller ve videoyu yeniden dener.
+  const QString tool = tmp.filePath(QFileInfo(FAKE_YTDLP).fileName());
+  QFile::copy(FAKE_YTDLP, tool);
+  qputenv("KEPCE_YTDLP", tool.toUtf8());
+  qputenv("FAKE_VERSION", write("surum", "2026.12.12").toUtf8());
+  qputenv("FAKE_UPDATE", "ok");
+  backend.addVideo("https://video.test/eskimis", "Eski indiriciyle video", "best");
+  check(QTest::qWaitFor([&] { return backend.updateLabel() == QString("Güncelle (23 MB)"); }, 8000), "Güncelleme önerildi");
+  shot("25-guncelle");
+  click("Güncelle (23 MB)");
+  check(QTest::qWaitFor([&] { return status() == "done"; }, 8000), "Güncellenip yeniden denendi");
+  shot("26-guncellendi");
+  backend.remove(backend.downloads()->index(0, 0).data(DownloadModel::IdRole).toLongLong(), false);
+  QTest::qWait(300);
   dialog("openAddDialog", "bozuk link");
   QTest::qWait(400);
   QTest::keyClick(window, Qt::Key_Return);

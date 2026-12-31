@@ -9,4 +9,7 @@ Ek düzeltmeler: Türkçe adlı videolar Windows'ta bulunamıyordu, yt-dlp çık
 Denetim: Windows'ta 161 test; gerçek Firefox'ta indirme devralma ve video simgesi; açık ve koyu görünümde bütün pencereler ve gerçek tıklamalar; kurma, açıkken üstüne kurmayı reddetme, kaldırma.
 Disk eşitleme hatası testleri yalnızca Linux'ta çalışır.
 
-Denenmeyenler: Chrome ve Edge, gerçek oyun, telefona gönderme, kapatma, gerçek bir kullanıcının Windows'u.
+Tarayıcılar: Firefox, Chrome, Edge, Brave ve Vivaldi gerçek Windows'ta denendi (`windows-deneme` dalı).
+Video indirici: `yt-dlp` hata olunca düğmeyle, istenirse kendiliğinden güncellenir; bozuk sürümde eskisi geri konur.
+
+Denenmeyenler: YouTube (GitHub makinesini engelliyor), gerçek oyun, telefona gönderme, kapatma, gerçek bir kullanıcının Windows'u.

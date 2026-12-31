@@ -17,6 +17,7 @@
 #include "history.h"
 #include "phoneshare.h"
 #include "playlist.h"
+#include "toolupdater.h"
 #include "videojobs.h"
 #include "watchserver.h"
 
@@ -53,6 +54,10 @@ class Backend : public QObject {
   Q_PROPERTY(int shutdownIn READ shutdownIn NOTIFY shutdownChanged)
   Q_PROPERTY(PlaylistReader* playlist READ playlist CONSTANT)
   // Oyun veya görüşme sırasında yavaşlama. slowReason: yavaşlatılmışsa nedeni, yoksa boş.
+  Q_PROPERTY(bool updaterSupported READ updaterSupported CONSTANT)
+  Q_PROPERTY(bool updating READ updating NOTIFY updateChanged)
+  Q_PROPERTY(QString updateLabel READ updateLabel NOTIFY updateChanged)
+  Q_PROPERTY(bool autoUpdate READ autoUpdate WRITE setAutoUpdate NOTIFY settingsChanged)
   Q_PROPERTY(bool smartSpeed READ smartSpeed WRITE setSmartSpeed NOTIFY settingsChanged)
   Q_PROPERTY(qint64 slowLimit READ slowLimit WRITE setSlowLimit NOTIFY settingsChanged)
   Q_PROPERTY(QString slowReason READ slowReason NOTIFY slowChanged)
@@ -105,6 +110,13 @@ class Backend : public QObject {
   Q_INVOKABLE bool isPlaylist(const QString& url) const;
   Q_INVOKABLE bool isOnlyPlaylist(const QString& url) const;
   Q_INVOKABLE QString sharePhone(qint64 id);  // biten dosyayı telefona açar
+  // Video indiricinin (yt-dlp) güncellenmesi; yalnızca Windows'ta.
+  bool updaterSupported() const { return ToolUpdater::supported(); }
+  bool updating() const { return updater_.busy(); }
+  QString updateLabel() const { return updater_.busy() ? QString("Güncelleniyor…") : updater_.label(); }
+  bool autoUpdate() const;
+  void setAutoUpdate(bool on);
+  Q_INVOKABLE QString updateAndRetry(qint64 id);  // başlayamazsa nedeni
   bool smartSpeed() const;
   void setSmartSpeed(bool on);
   qint64 slowLimit() const;
@@ -166,6 +178,8 @@ class Backend : public QObject {
   void summaryChanged();
   void settingsChanged();
   void slowChanged();
+  void updateChanged();
+  void updateFinished(const QString& message);
   void shutdownChanged();
   void downloadFinished(qint64 id, const QString& name);
   void downloadFailed(qint64 id, const QString& name, const QString& reason);
@@ -213,6 +227,11 @@ class Backend : public QObject {
   std::function<void()> powerOff_;
   std::unique_ptr<History> history_;
   PlaylistReader playlist_;
+  void updateIfIdle();  // "kendiliğinden güncelle" açıksa
+  ToolUpdater updater_;
+  QTimer updateTimer_;
+  qint64 retryAfterUpdate_ = 0;
+  QString failedUpdate_;  // çalışmayan sürüm kendiliğinden yeniden denenmez
   std::unique_ptr<ActivityWatcher> watcher_;
   ActivityWatcher::Activity activity_ = ActivityWatcher::None;
   int quietChecks_ = 0;           // art arda "bir şey yok" sayısı

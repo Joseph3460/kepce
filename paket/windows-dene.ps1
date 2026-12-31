@@ -79,6 +79,18 @@ Remove-Item "$bin/ui_shots.exe" -ErrorAction SilentlyContinue
 $env:PATH = $eski
 Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
 
+# Eski yt-dlp'yi Kepçe kendisi güncelliyor mu? (açılıştan 60 sn sonra bakar)
+$surumler = (Invoke-RestMethod "https://api.github.com/repos/yt-dlp/yt-dlp/releases?per_page=2" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" }).tag_name
+Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($surumler[1])/yt-dlp.exe" -OutFile "$bin\yt-dlp.exe"
+$once = & "$bin\yt-dlp.exe" --version
+Set-Content "$env:LOCALAPPDATA\kepce\kepce.conf" "[videoIndirici]`nkendiliginden=true"
+Start-Process "$bin\kepce.exe" "--background"
+foreach ($i in 1..50) { Start-Sleep 3; if ((Get-Item "$bin\yt-dlp.exe").Length -gt 0 -and $i -gt 20 -and -not (Test-Path "$bin\yt-dlp.exe.eski")) { if ((& "$bin\yt-dlp.exe" --version 2>$null) -eq $surumler[0]) { break } } }
+$sonra = & "$bin\yt-dlp.exe" --version
+Write-Output "yt-dlp güncelleme: $once -> $sonra (beklenen $($surumler[0])), artık dosya: $(Test-Path "$bin\yt-dlp.exe.eski")"
+if ($sonra -ne $surumler[0]) { $hata++ }
+Get-Process kepce -ErrorAction SilentlyContinue | Stop-Process; Start-Sleep 1
+
 # Kaldırma
 Start-Process "$bin\..\kaldir.exe" "/S" -Wait; Start-Sleep 5
 $kalan = (Test-Path $bin) -or (Test-Path "HKCU:\Software\Mozilla\NativeMessagingHosts\io.github.joseph3460.kepce")

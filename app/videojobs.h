@@ -55,6 +55,8 @@ class VideoJobs : public QObject {
 
   static QString program();  // yt-dlp yolu; kurulu değilse boş
   static bool isKnownSite(const QString& url);
+  static bool mayBeOutdated(const QString& note);  // yt-dlp eskidiği için olabilecek hata mı?
+  void setBlocked(bool blocked);  // yt-dlp güncellenirken yeni video başlamaz
   static QString errorText(const QString& stderrText);
 
  signals:
@@ -101,4 +103,5 @@ class VideoJobs : public QObject {
   QString savePath_;
   std::map<qint64, Job> jobs_;
   qint64 rateLimit_ = 0;
+  bool blocked_ = false;
 };

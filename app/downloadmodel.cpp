@@ -1,5 +1,7 @@
 #include "downloadmodel.h"
 
+#include "videojobs.h"
+
 #include <algorithm>
 #include <functional>
 
@@ -87,8 +89,12 @@ QVariant DownloadModel::data(const QModelIndex& index, int role) const {
     case ProgressRole:
       if (i.state == State::Finished) return 1.0;
       return i.size > 0 ? static_cast<double>(i.downloaded) / static_cast<double>(i.size) : -1.0;
-    case DetailRole: return i.state == State::Scheduled && scheduleText_ ? scheduleText_(i.id) : detail(i);
-    case FixRole: return fixFor(i);
+    case DetailRole:
+      if (maybeOutdated(i))
+        return updateLabel_.isEmpty() ? "Video indirilemedi. Site değişmiş olabilir; birkaç gün sonra yeniden dene."
+                                      : "Video indirilemedi. Video indirici eskimiş olabilir.";
+      return i.state == State::Scheduled && scheduleText_ ? scheduleText_(i.id) : detail(i);
+    case FixRole: return maybeOutdated(i) && !updateLabel_.isEmpty() ? QString("update") : fixFor(i);
     case IconRole: return iconFor(categoryOf(i));
     case CategoryRole: return static_cast<int>(categoryOf(i));
     case UrlRole: return qs(i.url);
@@ -130,6 +136,16 @@ State DownloadModel::apply(const DownloadInfo& info) {
   rows_.insert(at, info);
   endInsertRows();
   return State::Queued;
+}
+
+bool DownloadModel::maybeOutdated(const DownloadInfo& i) const {
+  return updatable_ && i.video && i.state == State::Error && VideoJobs::mayBeOutdated(qs(i.note));
+}
+
+void DownloadModel::setUpdate(bool supported, const QString& label) {
+  updatable_ = supported;
+  updateLabel_ = label;
+  if (rowCount() > 0) emit dataChanged(index(0), index(rowCount() - 1), {DetailRole, FixRole});
 }
 
 void DownloadModel::refreshScheduled() {
