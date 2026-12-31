@@ -10,7 +10,11 @@ namespace {
 
 constexpr const char* kFallback = "indirme";
 // 255 bayt sınırından " (999)" ve ".kepce-part" için yer ayrılır.
+#ifdef _WIN32
+constexpr size_t kMaxName = 150;  // bütün yol 260 karakteri geçmemeli
+#else
 constexpr size_t kMaxName = 235;
+#endif
 constexpr size_t kMaxExtension = 16;
 
 std::string lower(std::string_view s) {
@@ -147,6 +151,21 @@ std::string sanitizeFilename(std::string_view raw) {
     while (keep > 0 && (static_cast<unsigned char>(name[keep]) & 0xC0) == 0x80) --keep;
     name = name.substr(0, keep) + ext;
   }
+#ifdef _WIN32
+  return windowsName(name);
+#else
+  return name;
+#endif
+}
+
+std::string windowsName(std::string name) {
+  for (char& c : name)
+    if (std::string_view("<>:\"|?*").find(c) != std::string_view::npos) c = '_';
+  while (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.pop_back();
+  if (name.empty()) return kFallback;
+  const std::string stem = lower(name.substr(0, name.find('.')));
+  const bool numbered = stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem[3] >= '1' && stem[3] <= '9';
+  if (numbered || stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") name.insert(0, "_");
   return name;
 }
 

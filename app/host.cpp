@@ -11,6 +11,12 @@
 
 #include "ipc.h"
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#endif
+
 namespace {
 
 bool readMessage(QByteArray& out) {
@@ -31,7 +37,21 @@ void writeMessage(const QJsonObject& object) {
 // Kepçe kapalıysa arka planda açar ve hazır olmasını bekler.
 bool ensureRunning(const QString& socket) {
   if (!Ipc::send(socket, {{"type", "ping"}}, 1000).isEmpty()) return true;
-  if (!QProcess::startDetached(QCoreApplication::applicationDirPath() + "/kepce", {"--background"})) return false;
+  QProcess kepce;
+  kepce.setProgram(QCoreApplication::applicationDirPath() + "/kepce");
+  kepce.setArguments({"--background"});
+#ifdef _WIN32
+  // Tarayıcı köprüyü kapatınca Kepçe de kapanmasın.
+  kepce.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* a) { a->flags |= CREATE_BREAKAWAY_FROM_JOB; });
+  bool opened = kepce.startDetached();
+  if (!opened) {  // tarayıcı ayrılmaya izin vermiyor
+    kepce.setCreateProcessArgumentsModifier({});
+    opened = kepce.startDetached();
+  }
+  if (!opened) return false;
+#else
+  if (!kepce.startDetached()) return false;
+#endif
   QElapsedTimer timer;
   timer.start();
   while (timer.elapsed() < 8000) {
@@ -45,6 +65,10 @@ bool ensureRunning(const QString& socket) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+#ifdef _WIN32
+  ::_setmode(0, _O_BINARY);  // yoksa Windows satır sonlarını değiştirip iletileri bozar
+  ::_setmode(1, _O_BINARY);
+#endif
   const QString socket = Ipc::defaultName();
   QByteArray data;
   while (readMessage(data)) {

@@ -10,6 +10,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QSystemTrayIcon>
 
 #include "backend.h"
@@ -47,6 +48,13 @@ int main(int argc, char** argv) {
   app.setApplicationDisplayName("Kepçe");
   app.setApplicationVersion(KEPCE_VERSION);
   app.setDesktopFileName("io.github.joseph3460.Kepce");
+#ifdef _WIN32
+  // Yanında gelen yardımcı programlar (yt-dlp, ffmpeg) ve simgeler bulunabilsin.
+  qputenv("PATH", (QDir::toNativeSeparators(app.applicationDirPath()) + ";" + qEnvironmentVariable("PATH")).toLocal8Bit());
+  QIcon::setThemeSearchPaths({app.applicationDirPath() + "/../share/icons", ":/icons"});
+  QIcon::setThemeName(app.styleHints()->colorScheme() == Qt::ColorScheme::Dark ? "breeze-dark" : "breeze");
+  QIcon::setFallbackThemeName("breeze");
+#endif
   const QIcon icon = QIcon::fromTheme("io.github.joseph3460.Kepce", QIcon(":/kepce.svg"));
   app.setWindowIcon(icon);
   app.setQuitOnLastWindowClosed(false);
@@ -68,7 +76,11 @@ int main(int argc, char** argv) {
   // Veritabanı kilidini aldığımıza göre kalan soket eski bir çökmedendir; Ipc onu temizler.
   Ipc ipc(*backend);
   ipc.listen(Ipc::defaultName());
+#ifdef _WIN32
+  registerWithBrowsers(state + "/tarayici", app.applicationDirPath() + "/kepce-host.exe");
+#else
   registerWithBrowsers(QDir::homePath(), app.applicationDirPath() + "/kepce-host");
+#endif
 
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("org.kde.desktop");
   qmlRegisterSingletonInstance("Kepce.Backend", 1, 0, "Backend", backend.get());

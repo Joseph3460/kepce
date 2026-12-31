@@ -56,6 +56,10 @@ Backend::Backend(const QString& dbPath, const QString& settingsPath, QObject* pa
   connect(&shutdownTimer_, &QTimer::timeout, this, &Backend::shutdownTick);
   powerOff_ = [] {
     if (qEnvironmentVariableIsSet("KEPCE_TEST")) return;  // testler bilgisayarı asla kapatmasın
+#ifdef _WIN32
+    QProcess::startDetached("shutdown", {"/s", "/t", "0"});  // /f yok: kaydedilmemiş iş varsa Windows sorar
+    return;
+#endif
     // KDE açık uygulamalara kaydetme fırsatı verir.
     auto call = QDBusMessage::createMethodCall("org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown", "logoutAndShutdown");
     if (needsDirectPowerOff(QDBusConnection::sessionBus().call(call, QDBus::Block, 10000)))
@@ -801,6 +805,12 @@ void Backend::openFolder(qint64 id) {
   const QString path = qs(info->finalPath.string());
   if (QFileInfo::exists(path)) {
     // Dosya yöneticisi klasörü dosya seçili olarak açar.
+#ifdef _WIN32
+    QProcess explorer;
+    explorer.setProgram("explorer.exe");
+    explorer.setNativeArguments("/select,\"" + QDir::toNativeSeparators(path) + "\"");
+    if (explorer.startDetached()) return;
+#endif
     auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
                                                "org.freedesktop.FileManager1", "ShowItems");
     call << QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)} << QString();

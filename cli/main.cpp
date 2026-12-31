@@ -1,5 +1,11 @@
 // kepce-cli: indirme motorunun komut satırı arayüzü.
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#include <shellapi.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <charconv>
 #include <csignal>
@@ -62,7 +68,18 @@ int64_t parseSize(const std::string& s) {
   return n << shift;
 }
 
+bool isTerminal() {
+#ifdef _WIN32
+  return ::_isatty(1);
+#else
+  return ::isatty(STDOUT_FILENO);
+#endif
+}
+
 fs::path defaultDatabase() {
+#ifdef _WIN32
+  if (const wchar_t* data = ::_wgetenv(L"LOCALAPPDATA"); data && *data) return fs::path(data) / "kepce/cli.db";
+#endif
   if (const char* state = std::getenv("XDG_STATE_HOME"); state && *state) return fs::path(state) / "kepce/cli.db";
   const char* home = std::getenv("HOME");
   return fs::path(home ? home : ".") / ".local/state/kepce/cli.db";
@@ -170,7 +187,7 @@ int run(const Arguments& a) {
     waiting.insert(engine.add(std::move(request)));
   }
 
-  const bool terminal = ::isatty(STDOUT_FILENO);
+  const bool terminal = isTerminal();
   const char* clear = terminal ? "\r\033[K" : "";
   bool failed = false;
   for (int round = 0; !waiting.empty(); ++round) {
@@ -208,6 +225,22 @@ int run(const Arguments& a) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+  // Türkçe harfler bozulmasın: argümanlar UTF-8'e çevrilir, uç birim UTF-8'e alınır.
+  std::vector<std::string> utf8;
+  std::vector<char*> pointers;
+  if (wchar_t** wide = ::CommandLineToArgvW(::GetCommandLineW(), &argc)) {
+    for (int i = 0; i < argc; ++i) utf8.push_back(fs::path(wide[i]).string());
+    ::LocalFree(wide);
+    for (std::string& s : utf8) pointers.push_back(s.data());
+    pointers.push_back(nullptr);
+    argv = pointers.data();
+  }
+  ::SetConsoleOutputCP(CP_UTF8);
+  DWORD mode = 0;
+  const HANDLE console = ::GetStdHandle(STD_OUTPUT_HANDLE);
+  if (::GetConsoleMode(console, &mode)) ::SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+#endif
   Arguments arguments;
   try {
     arguments = parse(argc, argv);

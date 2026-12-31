@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSettings>
 
 namespace {
 constexpr const char* kName = "io.github.joseph3460.kepce";
@@ -13,6 +14,33 @@ constexpr const char* kFirefoxId = "kepce@joseph3460.github.io";
 constexpr const char* kChromeOrigin = "chrome-extension://fjidaihkgaphigelmmeccafmeeafhgck/";  // manifest.chrome.json içindeki "key"
 }  // namespace
 
+#ifdef _WIN32
+// Windows'ta tarayıcılar kayıt dosyasının yerini kayıt defterinden okur.
+QStringList registerWithBrowsers(const QString& folder, const QString& hostPath) {
+  struct Target {
+    const char* key;
+    bool firefox;
+  };
+  static const Target targets[] = {{"Mozilla", true}, {"Google\\Chrome", false}, {"Chromium", false}, {"Microsoft\\Edge", false},
+                                   {"BraveSoftware\\Brave-Browser", false}, {"Vivaldi", false}};
+  QStringList written;
+  if (!QFile::exists(hostPath) || !QDir().mkpath(folder)) return written;
+  for (const bool firefox : {true, false}) {
+    QJsonObject manifest{{"name", kName}, {"description", "Kepçe indirme yöneticisi"}, {"path", QDir::toNativeSeparators(hostPath)}, {"type", "stdio"}};
+    if (firefox) manifest["allowed_extensions"] = QJsonArray{kFirefoxId};
+    else manifest["allowed_origins"] = QJsonArray{kChromeOrigin};
+    const QString path = folder + (firefox ? "/firefox.json" : "/chrome.json");
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(manifest).toJson()) < 0 || !file.commit()) continue;
+    written << path;
+    for (const Target& t : targets)
+      if (t.firefox == firefox)
+        QSettings(QString("HKEY_CURRENT_USER\\Software\\%1\\NativeMessagingHosts\\%2").arg(t.key, kName), QSettings::NativeFormat)
+            .setValue(".", QDir::toNativeSeparators(path));
+  }
+  return written;
+}
+#else
 QStringList registerWithBrowsers(const QString& home, const QString& hostPath) {
   struct Target {
     const char *browser, *folder;
@@ -47,3 +75,4 @@ QStringList registerWithBrowsers(const QString& home, const QString& hostPath) {
   }
   return written;
 }
+#endif

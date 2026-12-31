@@ -1,13 +1,11 @@
 #include "store.h"
 
-#include <fcntl.h>
 #include <sqlite3.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <stdexcept>
 #include <string>
+
+#include "sysfile.h"
 
 namespace kepce {
 namespace {
@@ -74,16 +72,11 @@ Store::Store(const std::filesystem::path& db) {
   if (db.has_parent_path()) std::filesystem::create_directories(db.parent_path());
   try {
     // Kilit ayrı dosyada: veritabanını ayrıca açıp kapatmak SQLite'ın kendi kilitlerini düşürür.
-    lockFd_ = ::open((db.string() + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (lockFd_ < 0) throw std::runtime_error("veritabanı kilidi açılamadı");
-    if (::flock(lockFd_, LOCK_EX | LOCK_NB) != 0) throw std::runtime_error("veritabanı başka bir Kepçe tarafından kullanılıyor");
+    lockFd_ = sys::lockFile(db.string() + ".lock");
+    if (lockFd_ < 0) throw std::runtime_error("veritabanı başka bir Kepçe tarafından kullanılıyor veya klasörüne yazılamıyor");
+    if (!sys::createPrivate(db)) throw std::runtime_error("veritabanı açılamadı: " + db.string());
 
-    const int fd = ::open(db.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (fd < 0) throw std::runtime_error("veritabanı açılamadı: " + db.string());
-    ::fchmod(fd, 0600);
-    ::close(fd);
-
-    if (sqlite3_open_v2(db.c_str(), &db_, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
+    if (sqlite3_open_v2(db.string().c_str(), &db_, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr) != SQLITE_OK)
       throw std::runtime_error("veritabanı açılamadı: " + db.string());
     exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON;");
     int64_t version;
@@ -98,14 +91,14 @@ Store::Store(const std::filesystem::path& db) {
     else if (version != 2) throw std::runtime_error("veritabanı daha yeni bir Kepçe sürümüne ait");
   } catch (...) {
     sqlite3_close(db_);
-    if (lockFd_ >= 0) ::close(lockFd_);
+    if (lockFd_ >= 0) sys::close(lockFd_);
     throw;
   }
 }
 
 Store::~Store() {
   sqlite3_close(db_);
-  ::close(lockFd_);
+  sys::close(lockFd_);
 }
 
 void Store::exec(const char* sql) {

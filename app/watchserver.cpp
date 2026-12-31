@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "phoneshare.h"
+#include "sysfile.h"
 
 namespace {
 constexpr qint64 kChunk = 256 * 1024;
@@ -51,6 +52,14 @@ QString WatchServer::findPlayer(const QString& mimeType) {
   if (const QString fixed = qEnvironmentVariable("KEPCE_PLAYER"); !fixed.isEmpty()) return QStandardPaths::findExecutable(fixed);
   // Bu oynatıcılar http adresini açar; varsayılan uygulama bunlardan biriyse o yeğlenir.
   QStringList players{"haruna", "mpv", "vlc", "celluloid", "smplayer"};
+#ifdef _WIN32
+  (void)mimeType;
+  QStringList folders;
+  for (const char* root : {"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"})
+    for (const char* app : {"/mpv", "/VideoLAN/VLC", "/Programs/mpv", "/Haruna/bin"}) folders << qEnvironmentVariable(root) + app;
+  for (const QString& p : players)
+    if (const QString exe = QStandardPaths::findExecutable(p, folders); !exe.isEmpty()) return exe;
+#else
   QProcess query;
   query.start("xdg-mime", {"query", "default", mimeType});
   if (query.waitForFinished(1500)) {
@@ -60,6 +69,7 @@ QString WatchServer::findPlayer(const QString& mimeType) {
     query.kill();
     query.waitForFinished(500);
   }
+#endif
   for (const QString& p : players)
     if (const QString exe = QStandardPaths::findExecutable(p); !exe.isEmpty()) return exe;
   return {};
@@ -104,8 +114,11 @@ void WatchServer::answer(QTcpSocket* s, Transfer& t) {
   if (!source.alive) return refuse("410 Gone");
   auto file = std::make_unique<QFile>();
   for (const QString& path : source.paths) {
-    file->setFileName(path);
-    if (file->open(QIODevice::ReadOnly | QIODevice::Unbuffered)) break;
+    // QFile'ın kendi açışı Windows'ta biten dosyanın adının değişmesini engellerdi.
+    const int fd = kepce::sys::open(path.toStdString(), kepce::sys::Open::ReadOnly);
+    if (fd < 0) continue;
+    if (file->open(fd, QIODevice::ReadOnly | QIODevice::Unbuffered, QFileDevice::AutoCloseHandle)) break;
+    kepce::sys::close(fd);
   }
   if (!file->isOpen()) return refuse("410 Gone");
 

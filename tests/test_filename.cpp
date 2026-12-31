@@ -9,6 +9,15 @@ using namespace kepce;
 class TestFilename : public QObject {
   Q_OBJECT
  private slots:
+  void windowsNames() {
+    QCOMPARE(kepce::windowsName("a: b?.mp4"), std::string("a_ b_.mp4"));
+    QCOMPARE(kepce::windowsName("CON.txt"), std::string("_CON.txt"));
+    QCOMPARE(kepce::windowsName("com1"), std::string("_com1"));
+    QCOMPARE(kepce::windowsName("company.pdf"), std::string("company.pdf"));
+    QCOMPARE(kepce::windowsName("bitti... "), std::string("bitti"));
+    QCOMPARE(kepce::windowsName("..."), std::string("indirme"));
+    QCOMPARE(kepce::windowsName("şarkı.mp3"), std::string("şarkı.mp3"));
+  }
   void sanitizes() {
     EQ(sanitizeFilename("../../etc/passwd"), "passwd");
     EQ(sanitizeFilename("a\x01/b\n.zip"), "b.zip");

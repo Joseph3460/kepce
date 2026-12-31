@@ -17,6 +17,9 @@ class ActivityWatcher : public QObject {
   void setActive(bool active);  // indirme yokken yoklanmaz
 
   static bool isGame(const QStringList& commandLine);
+#ifdef _WIN32
+  static bool microphoneInUse();
+#endif
   static bool usesMicrophone(const QByteArray& sourceOutputsJson);  // pactl -f json list source-outputs
 
  signals:

@@ -8,7 +8,13 @@
 #include <QJsonObject>
 
 #include <algorithm>
+#ifdef _WIN32
+#include <QSettings>
+#include <windows.h>
+#include <shellapi.h>
+#else
 #include <unistd.h>
+#endif
 
 ActivityWatcher::ActivityWatcher(QObject* parent) : QObject(parent) {
   timer_.setInterval(3000);
@@ -41,8 +47,27 @@ void ActivityWatcher::check() {
     emit checked(Game);
     return;
   }
+#ifdef _WIN32
+  emit checked(microphoneInUse() ? Call : None);
+#else
   if (pactl_.state() == QProcess::NotRunning) pactl_.start("pactl", {"-f", "json", "list", "source-outputs"}, QIODevice::ReadOnly);
+#endif
 }
+
+#ifdef _WIN32
+// Windows, mikrofonu kullanan her uygulamanın başlama ve bitiş zamanını yazar; bitişi 0 olan hâlâ kullanıyordur.
+bool ActivityWatcher::microphoneInUse() {
+  const QString root = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone";
+  for (const QString& key : {root, root + "\\NonPackaged"}) {
+    QSettings apps(key, QSettings::NativeFormat);
+    for (const QString& app : apps.childGroups()) {
+      const QVariant stop = apps.value(app + "/LastUsedTimeStop");
+      if (stop.isValid() && stop.toULongLong() == 0) return true;
+    }
+  }
+  return false;
+}
+#endif
 
 bool ActivityWatcher::isGame(const QStringList& args) {
   if (args.isEmpty()) return false;
@@ -61,6 +86,10 @@ bool ActivityWatcher::isGame(const QStringList& args) {
 }
 
 bool ActivityWatcher::gameRunning() {
+#ifdef _WIN32
+  QUERY_USER_NOTIFICATION_STATE state{};
+  return SUCCEEDED(::SHQueryUserNotificationState(&state)) && state == QUNS_RUNNING_D3D_FULL_SCREEN;
+#else
   for (const QFileInfo& process : QDir("/proc").entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
     if (!process.fileName()[0].isDigit() || process.ownerId() != ::getuid()) continue;
     QFile f(process.filePath() + "/cmdline");
@@ -68,6 +97,7 @@ bool ActivityWatcher::gameRunning() {
     if (isGame(QString::fromUtf8(f.readAll()).split(QChar(0), Qt::SkipEmptyParts))) return true;
   }
   return false;
+#endif
 }
 
 bool ActivityWatcher::usesMicrophone(const QByteArray& json) {

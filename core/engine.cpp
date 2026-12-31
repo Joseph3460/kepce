@@ -126,7 +126,11 @@ void stripControls(std::string& s) {
 }
 
 ErrorCode fileErrorCode(const std::system_error& e) {
-  return e.code().value() == ENOSPC || e.code().value() == EDQUOT ? ErrorCode::DiskFull : ErrorCode::FileError;
+  const int code = e.code().value();
+#ifdef EDQUOT
+  if (code == EDQUOT) return ErrorCode::DiskFull;
+#endif
+  return code == ENOSPC ? ErrorCode::DiskFull : ErrorCode::FileError;
 }
 
 }  // namespace
@@ -327,6 +331,9 @@ struct Engine::Impl {
     // HTTP/2 istekleri tek bağlantıda birleştirir; parçalamanın yararı kalmaz.
     set(CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
     set(CURLOPT_NOSIGNAL, 1L);
+#ifdef _WIN32
+    set(CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_NATIVE_CA));  // Windows'un sertifika deposu
+#endif
     set(CURLOPT_CONNECTTIMEOUT, 20L);
     set(CURLOPT_LOW_SPEED_LIMIT, 1L);
     set(CURLOPT_LOW_SPEED_TIME, 30L);

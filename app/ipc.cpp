@@ -5,7 +5,9 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QPointer>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 namespace {
 void write(QLocalSocket* socket, const QJsonObject& object) {
@@ -15,7 +17,12 @@ void write(QLocalSocket* socket, const QJsonObject& object) {
 
 QString Ipc::defaultName() {
   const QString name = qEnvironmentVariable("KEPCE_SOCKET");  // testler ayrı soket kullanır
-  return name.isEmpty() ? "kepce-" + QString::number(::getuid()) : name;
+  if (!name.isEmpty()) return name;
+#ifdef _WIN32
+  return "kepce-" + qEnvironmentVariable("USERNAME");
+#else
+  return "kepce-" + QString::number(::getuid());
+#endif
 }
 
 Ipc::Ipc(Backend& backend, QObject* parent) : QObject(parent), backend_(backend) {

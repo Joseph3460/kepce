@@ -5,7 +5,9 @@
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QRegularExpression>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 FileChecker::~FileChecker() {
   if (tool_) tool_->disconnect(this);
@@ -103,6 +105,10 @@ void FileChecker::startTool() {
   else if (ends({".zip", ".7z", ".rar", ".cab", ".jar", ".apk", ".cbz", ".epub", ".docx", ".xlsx", ".pptx", ".odt"})) exe = "bsdtar", args = {"-xOf", path_};
   else if (mime.startsWith("video/")) exe = "ffmpeg", args = {"-nostdin", "-v", "error", "-i", "file:" + path_, "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "null", "-"};
   else if (mime.startsWith("audio/")) exe = "ffmpeg", args = {"-nostdin", "-v", "error", "-i", "file:" + path_, "-map", "0:a", "-f", "null", "-"};
+#ifdef _WIN32
+  // Windows'un kendi tar'ı bsdtar'dır; PATH'teki başka bir tar karışmasın.
+  if (exe == "bsdtar") exe = qEnvironmentVariable("SystemRoot") + "/System32/tar.exe";
+#endif
   if (exe.isEmpty()) {
     verdict_ = "unknown";
     return;
@@ -111,7 +117,9 @@ void FileChecker::startTool() {
   QProcess* p = tool_.get();
   p->setStandardOutputFile(QProcess::nullDevice());
   p->setStandardInputFile(QProcess::nullDevice());
+#ifndef _WIN32
   p->setChildProcessModifier([] { ::setsid(); });  // şifre sormak için terminal bulamasın
+#endif
   auto env = QProcessEnvironment::systemEnvironment();
   env.insert("LC_ALL", "C.UTF-8");
   p->setProcessEnvironment(env);

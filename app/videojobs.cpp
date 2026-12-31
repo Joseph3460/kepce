@@ -9,10 +9,8 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <algorithm>
-#include <csignal>
-#include <sys/prctl.h>
-#include <unistd.h>
 
+#include "childprocess.h"
 #include "filename.h"
 #include "part_file.h"
 
@@ -278,11 +276,8 @@ void VideoJobs::launch(Job& job) {
   auto env = QProcessEnvironment::systemEnvironment();
   env.insert("PYTHONIOENCODING", "utf-8");
   p->setProcessEnvironment(env);
-  // Ayrı süreç grubu: duraklatınca ffmpeg de durur. Kepçe çökerse yt-dlp arkada kalmaz.
-  p->setChildProcessModifier([] {
-    ::setsid();
-    ::prctl(PR_SET_PDEATHSIG, SIGTERM);
-  });
+  childprocess::prepare(*p);
+  connect(p, &QProcess::started, this, [p] { childprocess::started(*p); });
   const qint64 id = job.info.id;
   connect(p, &QProcess::readyReadStandardOutput, this, [this, id, p] {
     while (p->canReadLine()) readLine(jobs_.at(id), QString::fromUtf8(p->readLine()).trimmed());
@@ -430,11 +425,7 @@ void VideoJobs::stop(Job& job) {
   if (!job.process) return;
   QProcess* p = job.process.get();
   p->disconnect(this);
-  if (p->processId() > 0) ::kill(static_cast<pid_t>(-p->processId()), SIGTERM);
-  if (!p->waitForFinished(1000)) {
-    if (p->processId() > 0) ::kill(static_cast<pid_t>(-p->processId()), SIGKILL);
-    p->waitForFinished(1000);
-  }
+  childprocess::stop(*p);
   job.process.reset();
   job.info.activeConnections = 0;
 }
