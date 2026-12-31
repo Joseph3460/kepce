@@ -8,6 +8,8 @@ Linux için indirme yöneticisi. Dosyaları aynı anda birden çok bağlantıyla
 
 > **Erken aşama:** Pencereli arayüz ve komut satırı aracı çalışıyor. Zen, Firefox ve Chrome eklentisi indirmeleri Kepçe'ye aktarır. Videoların üstündeki simge `yt-dlp` ile indirir. İndirmeler belirli bir saate veya günlük bir saat aralığına bırakılabilir.
 
+**[Kullanım rehberi](docs/REHBER.md):** bütün özellikler ve nasıl kullanıldıkları.
+
 ## Derleme
 
 Gerekenler: C++20 derleyicisi, CMake, Ninja, libcurl, SQLite, Qt 6.7+, Kirigami, prison. Testler için ayrıca Python 3.
