@@ -210,6 +210,16 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-t", "1", "-i", site / "film.mp
   const film = await (await fetch(['fi', 'lm.m', 'p4'].join(''))).blob();
   document.querySelector('video').src = URL.createObjectURL(film);
 })();</script>""")
+# Sesi ayrı yayınlayan ama bunu CODECS ile belirtmeyen site: yt-dlp tek başına sessiz video indirir
+for kind, name in (("v", "goruntu"), ("a", "ses")):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", site / "film.mp4", "-map", f"0:{kind}", "-c", "copy", "-hls_time", "1",
+                    "-hls_list_size", "0", site / f"{name}.m3u8"], check=True)
+(site / "ayri.m3u8").write_text("""#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Türkçe",LANGUAGE="tur",DEFAULT=YES,AUTOSELECT=YES,URI="ses.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=4631072,RESOLUTION=640x360,AUDIO="audio"
+goruntu.m3u8
+""")
+(site / "ayri.html").write_text((site / "gizli.html").read_text().replace("['yay', 'in.m3', 'u8']", "['ay', 'ri.m3', 'u8']"))
 (site / "yayin.html").write_text(page % ("Deneme yayını", "yayin.m3u8"))
 web = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1", "-d", site], stdout=subprocess.PIPE,
                        stderr=subprocess.DEVNULL, text=True, env=os.environ | {"PYTHONUNBUFFERED": "1"})
@@ -252,11 +262,15 @@ def download_from(name, what, shot=False):
         length = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", finished(".mp4")[0]],
                                 capture_output=True, text=True).stdout
         check(3.5 < float(length) < 4.6, f"{what}: doğru video ({length.strip()} sn, {finished('.mp4')[0].name})")
+        streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", finished(".mp4")[0]],
+                                 capture_output=True, text=True).stdout
+        check("video" in streams and "audio" in streams, f"{what}: görüntü ve ses var")
 
 
 download_from("dosya.html", "düz video")
 download_from("yayin.html", "akış (HLS)", shot=True)
 download_from("gizli.html", "gizli oynatıcı")
+download_from("ayri.html", "sesi ayrı yayın")
 
 # Simge oynatıcının düğmeleri gibi kaybolur (siyah video üstünde yeşil aranır)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:duration=60", "-pix_fmt", "yuv420p",

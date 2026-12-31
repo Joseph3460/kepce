@@ -65,11 +65,19 @@ class VideoJobs : public QObject {
     QString part;
     qint64 partSize = -1;
     size_t source = 0;  // sources() içinde denenen adres
+    // Bazı siteler sesi ayrı yayınlar ama bunu listede belirtmez; yt-dlp o zaman yalnızca görüntüyü indirir.
+    enum class Step { Video, Sound, Merge } step = Step::Video;
+    QString silent;             // Sound ve Merge adımlarında, inmiş sessiz görüntü
+    bool sizeAnnounced = false;  // yt-dlp toplam boyutu baştan bildirdi
     std::unique_ptr<QProcess> process;
     qint64 finishedBytes = 0, currentBytes = 0;
     QElapsedTimer lastUpdate;
   };
   void launch(Job& job);
+  void download(Job& job);  // geçerli adımın yt-dlp işi
+  void fetchSound(Job& job);
+  void mergeSound(Job& job);
+  void run(Job& job, const QString& program, const QStringList& args);
   void stop(Job& job);
   void readLine(Job& job, const QString& line);
   void onFinished(qint64 id, int exitCode, QProcess::ExitStatus status);

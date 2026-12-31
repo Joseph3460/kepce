@@ -33,17 +33,29 @@ if "--skip-download" in args:
         with open(os.path.join(work, f"Örnek video.{lang}.srt"), "w") as f:
             f.write("1\n00:00:01,000 --> 00:00:02,000\nmerhaba\n")
     sys.exit(1 if url.endswith("ingilizce") else 0)
+if "sessiz" in url:  # görüntüsü ve sesi ayrı, biçimleri yazılmamış yayın
+    import subprocess
+    sound = args[args.index("-f") + 1] == "ba"
+    if sound and url.endswith(("yok", "kopuk")):
+        print("ERROR: [generic] x: " + ("Requested format is not available" if url.endswith("yok") else "timed out"), file=sys.stderr)
+        sys.exit(1)
+    final = args[args.index("-o") + 1].replace("%(title).150B", "Sessiz ⧸ video").replace("%(ext)s", "m4a" if sound else "mp4")
+    source = ["sine=duration=1"] if sound else ["testsrc=size=64x64:duration=1", "-pix_fmt", "yuv420p"]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", *source, final], check=True)
+    say("KEPCE-DOSYA|" + final)
+    sys.exit(0)
 audio = "-x" in args
 part = os.path.join(work, "yarim.part")
 done = os.path.getsize(part) if os.path.exists(part) else 0
-say("KEPCE-BASLIK|1500|Örnek / video".replace("/", "⧸"))
+say(f"KEPCE-BASLIK|{'NA' if 'tahmin' in url else 1500}|Örnek / video".replace("/", "⧸"))
 with open(part, "ab") as f:
     for n in range(done // 100, 10):
         f.write(b"x" * 100)
         f.flush()
         codecs = "none|mp4a" if "ayri" in url else "avc1|mp4a"
-        total = "NA" if "canli" in url else 1000
-        say(f"KEPCE|downloading|{(n + 1) * 100}|{total}|1000|5000.5|{codecs}|{part}")
+        total = "NA" if "canli" in url or "tahmin" in url else 1000
+        estimate = 9000 if "tahmin" in url and n == 0 else 1000  # ilk tahmin çok yüksek
+        say(f"KEPCE|downloading|{(n + 1) * 100}|{total}|{estimate}|5000.5|{codecs}|{part}")
         time.sleep(0.5 if "yavas" in url else 0.01)
 say("KEPCE|finished|1000|1000|NA|NA")
 say("KEPCE|downloading|250|500|NA|NA")

@@ -255,6 +255,36 @@ class TestVideo : public QObject {
     QTRY_COMPARE(calls().size(), 1);
     QVERIFY(calls().at(0).contains("*10-20"));
   }
+  QString streams() const {
+    QProcess p;
+    p.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", tmp_->filePath("in/Video/Sessiz ⧸ video.mp4")});
+    p.waitForFinished();
+    return QString::fromUtf8(p.readAllStandardOutput()).simplified().remove(',');
+  }
+  void missingSoundIsAdded() {
+    b_->addVideo("https://video.test/sessiz", "", "720");
+    QTRY_COMPARE(state(), "done");
+    QCOMPARE(streams(), QString("video audio"));
+    QCOMPARE(calls().size(), 2);
+    QCOMPARE(leftovers(), QStringList());
+    QCOMPARE(QDir(tmp_->filePath("in/Video")).entryList(QDir::Files).size(), 1);
+  }
+  void trulySilentVideoIsKept() {
+    b_->addVideo("https://video.test/sessizyok", "", "best");
+    QTRY_COMPARE(state(), "done");
+    QCOMPARE(streams(), QString("video"));
+  }
+  void failedSoundIsNotHidden() {
+    b_->addVideo("https://video.test/sessizkopuk", "", "best");
+    QTRY_COMPARE(state(), "error");
+    QVERIFY2(detail().contains("sesi"), qPrintable(detail()));
+    QVERIFY(!leftovers().isEmpty());  // görüntü yeniden inmesin
+  }
+  void wrongFirstEstimateIsCorrected() {
+    b_->addVideo("https://video.test/tahminyavas", "", "best");
+    QTRY_VERIFY(row(0, DownloadModel::ProgressRole).toDouble() > 0.5);
+    QCOMPARE(state(), "active");
+  }
   void outputEncodingIsFixed() {
     b_->addVideo("https://video.test/1", "", "best", "now");
     QTRY_COMPARE(state(), "done");
