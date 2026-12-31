@@ -72,6 +72,14 @@ test("reklamı değil, izlenen videoyu seçer", () => {
   assert.equal(pickManifest([{ url: "canli", master: true, duration: 0 }], 0), "canli");
   assert.equal(pickManifest([], 10), "");
 });
+test("simge oynatıcı düğmeleriyle birlikte kaybolur", () => {
+  const { iconShown } = KepceRules;
+  assert.ok(iconShown({ idleMs: 100 }));
+  assert.ok(!iconShown({ idleMs: 3000 }));
+  assert.ok(iconShown({ idleMs: 3000, paused: true }));
+  assert.ok(iconShown({ idleMs: 3000, held: true })); // menüsü açık veya fare üstünde
+  assert.ok(iconShown({ idleMs: 3000, audio: true })); // ses çubuğu hep görünür
+});
 test("küçük videoda düğme yok", () => {
   assert.ok(!bigEnough("VIDEO", { width: 120, height: 68 }));
   assert.ok(bigEnough("VIDEO", { width: 640, height: 360 }));

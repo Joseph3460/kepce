@@ -134,5 +134,11 @@
     return "";
   }
 
-  root.KepceRules = { timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
+  // Simge oynatıcının kendi düğmeleri gibi davranır: video oynarken fare durunca kaybolur.
+  const ICON_IDLE_MS = 2500;
+  function iconShown({ paused, audio, held, idleMs }) {
+    return Boolean(paused || audio || held) || idleMs < ICON_IDLE_MS;
+  }
+
+  root.KepceRules = { iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
 })(globalThis);

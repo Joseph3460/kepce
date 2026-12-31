@@ -18,3 +18,5 @@ Denenmeyenler: bilgisayarın gerçekten kapanması (testlerde bilerek engelli), 
 
 Sınırlar: YouTube gibi görüntüsü ve sesi ayrı inen videolar bitmeden izlenemez. Dizini sonda olan tek parça video sayfalarında oynatıcı
 bitişi bekleyebilir. MP4/MKV denetimi büyük hasarı bulur, çok küçük görüntü bozukluğunu kaçırabilir.
+
+Ek (eklenti 0.5.1): video simgesi, video oynarken fare 2,5 sn durunca soluklaşıp kaybolur; fare oynayınca, video durunca veya menü açıkken görünür.

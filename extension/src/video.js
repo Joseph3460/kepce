@@ -79,6 +79,30 @@
     badge.icon.style.setProperty("opacity", "0.8");
   }
 
+  // Fare videonun üstünde oynayınca görünür, durunca soluklaşıp gider.
+  function fade(media, badge) {
+    clearTimeout(badge.fadeTimer);
+    const idleMs = performance.now() - badge.movedAt;
+    const held = badge.busy || badge.hovered || isOpen(badge) || badge.icon.matches(":focus-visible");
+    const shown = Rules.iconShown({ paused: media.paused, audio: media.tagName === "AUDIO", held, idleMs });
+    badge.box.style.setProperty("opacity", shown ? "1" : "0");
+    badge.box.style.setProperty("pointer-events", shown ? "auto" : "none"); // görünmezken tıklamayı videoya bırakır
+    if (shown && idleMs < Rules.ICON_IDLE_MS) badge.fadeTimer = setTimeout(() => fade(media, badge), Rules.ICON_IDLE_MS - idleMs + 20);
+  }
+
+  let lastPointer = "";
+  function onPointer(event) {
+    const place = event.screenX + "," + event.screenY;
+    if (event.type === "pointermove" && place === lastPointer) return; // sayfa kayınca tarayıcının ürettiği sahte hareket
+    lastPointer = place;
+    for (const [media, badge] of badges) {
+      const r = media.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) continue;
+      badge.movedAt = performance.now();
+      fade(media, badge);
+    }
+  }
+
   const isOpen = (badge) => badge.menu.style.getPropertyValue("display") !== "none";
 
   async function request(badge, message) {
@@ -177,9 +201,9 @@
   function addBadge(media) {
     const box = el("div", {
       all: "initial", position: "fixed", display: "none", "flex-direction": "column", "align-items": "flex-end", gap: "6px",
-      "pointer-events": "auto",
+      "pointer-events": "auto", opacity: "1", transition: "opacity .3s",
     });
-    const badge = { box, busy: false, timer: 0 };
+    const badge = { box, busy: false, timer: 0, movedAt: performance.now(), hovered: false, fadeTimer: 0 };
     badge.icon = makeButton("Videoyu Kepçe ile indir", {
       display: "flex", "align-items": "center", "justify-content": "center", width: "30px", height: "30px",
       background: "#12776f", opacity: "0.8",
@@ -188,6 +212,9 @@
     badge.icon.append(arrow());
     badge.icon.addEventListener("mouseenter", () => badge.icon.style.setProperty("opacity", "1"));
     badge.icon.addEventListener("mouseleave", () => !isOpen(badge) && badge.icon.style.setProperty("opacity", "0.8"));
+    box.addEventListener("pointerenter", (event) => (badge.hovered = event.pointerType === "mouse"));
+    box.addEventListener("pointerleave", () => (badge.hovered = false));
+    badge.icon.addEventListener("focus", () => fade(media, badge));
     badge.menu = el("div", { display: "none", "flex-direction": "column", "align-items": "stretch", gap: "4px" });
     box.append(badge.icon, badge.menu);
     layer.root.append(box);
@@ -245,6 +272,7 @@
         visible.add(media);
         if (!badges.has(media)) addBadge(media);
         const { box } = badges.get(media);
+        fade(media, badges.get(media));
         const right = Math.max(0, innerWidth - Math.min(area.right, innerWidth));
         box.style.setProperty("display", "flex");
         box.style.setProperty("right", right + 8 + "px");
@@ -265,6 +293,9 @@
     requestAnimationFrame(() => ((queued = false), update()));
   };
   document.addEventListener("scroll", soon, { capture: true, passive: true });
+  addEventListener("pointermove", onPointer, { capture: true, passive: true });
+  addEventListener("pointerdown", onPointer, { capture: true, passive: true });
+  for (const type of ["play", "pause"]) document.addEventListener(type, soon, true);
   addEventListener("resize", soon, { passive: true });
   document.addEventListener("fullscreenchange", soon);
   document.addEventListener("pointerdown", (event) => {

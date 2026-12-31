@@ -298,6 +298,33 @@ def download_from(name, what, shot=False):
 download_from("dosya.html", "düz video")
 download_from("yayin.html", "akış (HLS)", shot=True)
 download_from("gizli.html", "gizli oynatıcı")
+
+# Simge oynatıcının düğmeleri gibi kaybolur (siyah video üstünde yeşil aranır)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:duration=60", "-pix_fmt", "yuv420p",
+                site / "siyah.mp4"], check=True)
+(site / "siyah.html").write_text(page.replace("<video ", "<video autoplay muted loop ") % ("Siyah", "siyah.mp4"))
+
+
+def icon_visible(tag):
+    shot = ROOT / "build" / f"simge-{Path(browser).name}-{tag}.png"
+    b.screenshot(shot)
+    r, g, bl = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", shot, "-vf", "crop=1:1:617:11", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                              capture_output=True, check=True).stdout
+    return g > 60 and g > r + 30
+
+
+b.visit(web_base + "/siyah.html")
+b.click(300, 200, move_only=True)
+time.sleep(0.6)
+check(icon_visible("hareket"), "fare oynayınca simge görünüyor")
+time.sleep(3.5)
+check(not icon_visible("bekleme"), "video oynarken fare durunca simge kayboldu")
+b.click(320, 210, move_only=True)
+time.sleep(0.6)
+check(icon_visible("yine"), "fare oynayınca simge geri geldi")
+b.click(*ICON)
+time.sleep(3.5)
+check(icon_visible("menu"), "menü açıkken simge kaybolmadı")
 download_from("cerceve.html", "başka sitenin gömülü oynatıcısı")
 
 # Bölüm: videoyu sar, "Şu an" ile başı ve sonu işaretle.
