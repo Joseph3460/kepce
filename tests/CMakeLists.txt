@@ -18,7 +18,7 @@ foreach(fake fake_ytdlp fake_player)
 endforeach()
 
 function(kepce_test name)
-  add_executable(${name} ${name}.cpp)
+  add_executable(${name} ${name}.cpp patience.cpp)
   target_link_libraries(${name} PRIVATE kepce-core Qt6::Core Qt6::Test)
   target_compile_definitions(${name} PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}" ${FAKES})
   set(log "")
@@ -31,7 +31,7 @@ endfunction()
 
 # Uzun testlerde her işlev ayrı ctest girdisidir; böylece paralel çalışırlar.
 function(kepce_split_test name)
-  add_executable(${name} ${name}.cpp)
+  add_executable(${name} ${name}.cpp patience.cpp)
   target_link_libraries(${name} PRIVATE kepce-core Qt6::Core Qt6::Test)
   target_compile_definitions(${name} PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}" ${FAKES})
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${name}.cpp)

@@ -36,11 +36,14 @@ QString clipSuffix(const VideoRequest& r) {
   return " (" + time(r.clipStart) + "-" + (r.clipEnd > 0 ? time(r.clipEnd) : QString("son")) + ")";
 }
 
+// Yavaş bilgisayarda ffprobe geç açılabilir; erken vazgeçmek sessiz videoyu sesli saydırırdı.
+constexpr int kProbeMs = 30000;
+
 // Görüntüsü olup sesi olmayan dosya. Okunamayan dosya için false.
 bool isSilentVideo(const QString& file) {
   QProcess probe;
   probe.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file}, QIODevice::ReadOnly);
-  if (!probe.waitForFinished(5000)) return false;
+  if (!probe.waitForFinished(kProbeMs)) return false;
   const QByteArray streams = probe.readAllStandardOutput();
   return streams.contains("video") && !streams.contains("audio");
 }
@@ -49,7 +52,7 @@ bool isSilentVideo(const QString& file) {
 bool hasContent(const QString& file) {
   QProcess probe;
   probe.start("ffprobe", {"-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file}, QIODevice::ReadOnly);
-  return probe.waitForFinished(5000) && probe.readAllStandardOutput().trimmed().toDouble() > 0.1;
+  return probe.waitForFinished(kProbeMs) && probe.readAllStandardOutput().trimmed().toDouble() > 0.1;
 }
 }  // namespace
 

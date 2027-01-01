@@ -1,6 +1,8 @@
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTest>
 
 #include "backend.h"
@@ -269,6 +271,23 @@ class TestVideo : public QObject {
     QCOMPARE(calls().size(), 2);
     QCOMPARE(leftovers(), QStringList());
     QCOMPARE(QDir(tmp_->filePath("in/Video")).entryList(QDir::Files).size(), 1);
+  }
+  void slowComputerStillGetsSound() {
+#ifdef _WIN32
+    QSKIP("Yavaş ffprobe taklidi bir kabuk betiğidir.");
+#endif
+    const QByteArray path = qgetenv("PATH");
+    const auto restore = qScopeGuard([&] { qputenv("PATH", path); });
+    QVERIFY(QDir().mkpath(tmp_->filePath("yavas")));
+    QFile slow(tmp_->filePath("yavas/ffprobe"));
+    QVERIFY(slow.open(QIODevice::WriteOnly));
+    slow.write("#!/bin/sh\nsleep 6\nexec " + QStandardPaths::findExecutable("ffprobe").toUtf8() + " \"$@\"\n");
+    slow.close();
+    QVERIFY(slow.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    qputenv("PATH", tmp_->filePath("yavas").toUtf8() + ":" + path);
+    b_->addVideo("https://video.test/sessiz", "", "720");
+    QTRY_COMPARE_WITH_TIMEOUT(state(), "done", 40000);
+    QCOMPARE(streams(), QString("video audio"));
   }
   void chosenLanguageIsKept() {
     VideoRequest r;
