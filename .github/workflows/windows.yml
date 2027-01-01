@@ -42,25 +42,26 @@ jobs:
         env:
           PYTHONUTF8: 1
         run: ctest --test-dir build --output-on-failure -j 4 --timeout 60
-      - name: İnerken izleme, art arda (zamanlama hatası ararken)
-        env:
-          PYTHONUTF8: 1
-          QT_QPA_PLATFORM: offscreen
-          KEPCE_TEST: 1
-        run: ctest --test-dir build -R realVideoPlaysWhileDownloading --repeat until-fail:6 --timeout 60
       - name: Düşen testlerin ayrıntısı
         if: failure()
+        run: |
+          cut -d: -f2 build/Testing/Temporary/LastTestsFailed.log | tr -d '\r' | while read -r t; do
+            echo "AYRINTI $t"
+            grep -vE '^(PASS|Config)' "build/tests/kayit/$t.txt" | head -40 || true
+          done
+      - name: Zamanlamaya duyarlı testler, art arda
+        if: ${{ !cancelled() }}
         env:
           PYTHONUTF8: 1
           QT_QPA_PLATFORM: offscreen
           KEPCE_TEST: 1
         run: |
+          ctest --test-dir build -R 'test_(video|watch)' -j 4 --repeat until-fail:5 --timeout 60 && exit 0
           cut -d: -f2 build/Testing/Temporary/LastTestsFailed.log | tr -d '\r' | while read -r t; do
-            [ -x "build/tests/${t%%.*}.exe" ] || continue
-            slot=${t#*.}; [ "$slot" = "$t" ] && slot=
             echo "AYRINTI $t"
-            (cd build/tests && timeout 60 ./${t%%.*}.exe $slot -o ayrinti.txt,txt; grep -vE '^(PASS|Config|\*\*\*|Totals)' ayrinti.txt | head -40) || true
+            grep -vE '^(PASS|Config)' "build/tests/kayit/$t.txt" | head -40 || true
           done
+          exit 1
       - name: Paketle
         if: ${{ !cancelled() }}
         run: sh paket/windows.sh build kepce-windows
