@@ -39,6 +39,7 @@ done
 mkdir -p "$out/share/translations"
 cp "$root/share/qt6/translations/qtbase_tr.qm" "$out/share/translations/"
 cp LICENSE "$out/"
+[ -d "$root/share/licenses" ] && cp -r "$root/share/licenses" "$out/lisanslar"  # pakete giren kitaplıkların lisansları
 du -sh "$out"; du -sh "$out"/*/* | sort -h | tail -8
 
 surum=$(sed -n 's/^project(kepce VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)

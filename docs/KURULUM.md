@@ -8,7 +8,24 @@
 
 ## Linux
 
-Hazır paket henüz yok; Kepçe kaynak koddan derlenir. Qt 6.7 veya yenisi gerekir.
+### Hazır paket (önerilen)
+
+[Sürümler sayfasından](https://github.com/Joseph3460/kepce/releases) sistemine uygun dosyayı indir. İndirdiğin klasörde uçbirimi aç ve komutu çalıştır; gereken programlar kendiliğinden kurulur.
+
+| Sistem | Dosya | Komut |
+|---|---|---|
+| Debian 13, Ubuntu 26.04 | `…-debian-ubuntu.deb` | `sudo apt install ./Kepce-*-debian-ubuntu.deb` |
+| Fedora 44 | `…-fedora.rpm` | `sudo dnf install ./Kepce-*-fedora.rpm` |
+| Arch, CachyOS, Manjaro | `…-arch.pkg.tar.zst` | `sudo pacman -U ./Kepce-*-arch.pkg.tar.zst` |
+
+- **Güncelleme:** tepsideki Kepçe'den **Çık** de, yeni dosyayı aynı komutla kur.
+- **Kaldırma:** `sudo apt remove kepce`, `sudo dnf remove kepce` veya `sudo pacman -R kepce`. İndirdiklerin, ayarların ve geçmişin kalır.
+
+Kurduktan sonra uygulama menüsünden **Kepçe**'yi aç ve [tarayıcı eklentisini kur](REHBER.md#tarayıcı-eklentisi). Ubuntu 24.04 ve Linux Mint 22'de Qt sürümü eski olduğu için çalışmaz.
+
+### Kaynaktan derleme
+
+Yukarıdaki paketler sana uymuyorsa. Qt 6.7 veya yenisi gerekir.
 
 ### 1. Gerekenleri kur
 
@@ -40,8 +57,6 @@ sudo apt install git g++ cmake ninja-build pkg-config zip libcurl4-openssl-dev l
 
 Ubuntu 24.04'te Qt 6.4 bulunduğu için Kepçe orada derlenmez. Debian'ın `yt-dlp` paketi eski kalabilir; video inmiyorsa [yt-dlp'nin kendi sayfasındaki](https://github.com/yt-dlp/yt-dlp/wiki/Installation) yolla güncelle.
 
-> Kepçe CachyOS'ta denendi. Fedora, Debian ve Ubuntu paket adları resmi depolardan doğrulandı, ama kurulum o sistemlerde henüz denenmedi.
-
 ### 2. İndir, derle, kur
 
 ```sh
@@ -52,13 +67,11 @@ cmake --build build
 cmake --install build --prefix ~/.local
 ```
 
-Depo şu an gizli olduğu için `git clone` yalnızca erişimi olan GitHub hesabıyla çalışır.
-
 ### 3. Aç
 
 Uygulama menüsünden **Kepçe**'yi aç. Menüde görünmüyorsa oturumu kapatıp aç. Sonra [tarayıcı eklentisini kur](REHBER.md#tarayıcı-eklentisi).
 
-### Güncelleme
+### Derlenen sürümü güncelleme
 
 Tepsideki Kepçe simgesine sağ tıklayıp **Çık** de, sonra `kepce` klasöründe:
 
@@ -68,7 +81,7 @@ cmake --build build
 cmake --install build --prefix ~/.local
 ```
 
-### Kaldırma
+### Derlenen sürümü kaldırma
 
 `kepce` klasöründe şu komut, kurulan dosyaları siler. İndirdiklerine, ayarlarına ve geçmişine dokunmaz.
 
@@ -80,7 +93,7 @@ xargs -d '\n' rm -f < build/install_manifest.txt
 
 Windows 10 (1809) veya 11, 64 bit. **Deneme sürümüdür.**
 
-1. `Kepce-…-kurulum.exe` dosyasını aç. Yönetici izni istemez.
+1. [Sürümler sayfasından](https://github.com/Joseph3460/kepce/releases) `Kepce-…-kurulum.exe` dosyasını indirip aç. Yönetici izni istemez.
 2. Windows "bilinmeyen yayımcı" uyarısı verirse, dosyayı bu depodan aldığından eminsen **Ek bilgi → Yine de çalıştır** de. Kurulum programı henüz imzalı değil.
 3. Kepçe'yi Başlat menüsünden aç, sonra [tarayıcı eklentisini kur](REHBER.md#tarayıcı-eklentisi).
 

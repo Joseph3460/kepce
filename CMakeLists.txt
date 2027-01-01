@@ -26,3 +26,7 @@ include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
+
+if(UNIX AND NOT APPLE)
+  include(paket/linux.cmake)
+endif()

@@ -16,7 +16,7 @@ Linux ve Windows için indirme yöneticisi. Dosyaları aynı anda birden çok ba
 |---|---|---|
 | Çalışıyor | Deneme sürümü | Henüz yok |
 
-Arch, Fedora, Debian, Ubuntu ve Windows için adım adım: **[Kurulum](docs/KURULUM.md)**. Linux'ta gerekenler kuruluysa:
+**[Hazır kurulum dosyaları](https://github.com/Joseph3460/kepce/releases)** · adım adım anlatım: **[Kurulum](docs/KURULUM.md)**. Kaynaktan derlemek için, gerekenler kuruluysa:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF

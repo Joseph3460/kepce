@@ -1,0 +1,20 @@
+# Depo içinden derler: cd paket/arch && makepkg -s
+pkgname=kepce
+pkgver=$(sed -n 's/^project(kepce VERSION \([0-9.]*\).*/\1/p' "${startdir:-.}/../../CMakeLists.txt")
+pkgrel=1
+pkgdesc="Kepçe indirme yöneticisi"
+arch=(x86_64)
+url="https://github.com/Joseph3460/kepce"
+license=(GPL-3.0-or-later)
+depends=(qt6-base qt6-declarative qt6-svg kirigami prison qqc2-desktop-style curl sqlite yt-dlp ffmpeg nodejs libarchive)
+makedepends=(cmake ninja zip)
+options=(!debug)
+
+build() {
+  cmake -S "$startdir/../.." -B "$srcdir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

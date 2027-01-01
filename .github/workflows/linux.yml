@@ -1,0 +1,91 @@
+name: Linux paketleri
+on:
+  push:
+    branches: [linux]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  derle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {ad: debian, imaj: "debian:13"}
+          - {ad: fedora, imaj: "fedora:44"}
+          - {ad: arch, imaj: "archlinux:latest"}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ${{ matrix.imaj }}
+    steps:
+      - name: Gerekenler (Debian)
+        if: matrix.ad == 'debian'
+        run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends ca-certificates file dpkg-dev g++ cmake ninja-build pkg-config zip \
+            libcurl4-openssl-dev libsqlite3-dev qt6-base-dev qt6-declarative-dev qt6-svg-dev
+      - name: Gerekenler (Fedora)
+        if: matrix.ad == 'fedora'
+        run: dnf install -yq gcc-c++ cmake ninja-build zip rpm-build libcurl-devel sqlite-devel qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel
+      - name: Gerekenler (Arch)
+        if: matrix.ad == 'arch'
+        run: pacman -Syu --noconfirm --needed base-devel cmake ninja zip curl sqlite qt6-base qt6-declarative qt6-svg
+      - uses: actions/checkout@v4
+      - name: Paketle (Debian, Fedora)
+        if: matrix.ad != 'arch'
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+          cd build && cpack -G ${{ matrix.ad == 'debian' && 'DEB' || 'RPM' }}
+          mkdir ../cikti && mv Kepce-* ../cikti/
+      - name: Paketle (Arch)
+        if: matrix.ad == 'arch'
+        run: |
+          useradd -m yap && chown -R yap .
+          su yap -c 'cd paket/arch && makepkg -d --noconfirm'
+          mkdir cikti
+          for f in paket/arch/kepce-*.pkg.tar.zst; do v=${f##*/kepce-}; mv "$f" "cikti/Kepce-${v%%-*}-arch.pkg.tar.zst"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paket-${{ matrix.ad }}
+          path: cikti/*
+          if-no-files-found: error
+  dene:
+    needs: derle
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {paket: debian, imaj: "debian:13"}
+          - {paket: debian, imaj: "ubuntu:26.04"}
+          - {paket: fedora, imaj: "fedora:44"}
+          - {paket: arch, imaj: "archlinux:latest"}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ${{ matrix.imaj }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: paket-${{ matrix.paket }}
+          path: cikti
+      - name: Kur (derleme araçları olmadan)
+        run: |
+          ls -la cikti
+          case ${{ matrix.paket }} in
+            debian) apt-get update -q; apt-get install -yq ./cikti/*.deb; dpkg -I cikti/*.deb ;;
+            fedora) dnf install -yq ./cikti/*.rpm; rpm -qpR cikti/*.rpm ;;
+            arch) pacman -Syu --noconfirm; pacman -U --noconfirm cikti/*.pkg.tar.zst ;;
+          esac
+      - name: Dene
+        run: |
+          command -v python3 || case ${{ matrix.paket }} in debian) apt-get install -yq python3 ;; fedora) dnf install -yq python3 ;; arch) pacman -S --noconfirm python ;; esac
+          python3 paket/linux-dene.py
+      - name: Kaldır
+        run: |
+          case ${{ matrix.paket }} in debian) apt-get remove -yq kepce ;; fedora) dnf remove -yq kepce ;; arch) pacman -R --noconfirm kepce ;; esac
+          ! command -v kepce && [ ! -e /usr/share/kepce ] && echo "kaldırınca iz kalmadı"
