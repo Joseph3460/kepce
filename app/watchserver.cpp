@@ -110,6 +110,7 @@ void WatchServer::answer(QTcpSocket* s, Transfer& t) {
   const auto stream = streams_.find(request.value(1).split('/').value(1));
   if (stream == streams_.end()) return refuse("404 Not Found");
   t.stream = stream->second;
+  t.serial = nextSerial_++;
   const Source source = t.stream->source();
   if (!source.alive) return refuse("410 Gone");
   auto file = std::make_unique<QFile>();
@@ -170,9 +171,20 @@ void WatchServer::pump(QTcpSocket* s) {
     t.waitingAt = -1;
   } else if (t.waitingAt != t.at) {  // oynatıcı inen yerin ucuna geldi
     t.waitingAt = t.at;
-    t.stream->wanted = true;
-    t.stream->want(t.at);
+    prioritize(t.stream);
   }
+}
+
+// Sarma anında eski ve yeni bağlantı kısa süre birlikte açıktır. Eskisinin son isteği yenisinin
+// yerini ezerse oynatıcı, dosyanın geri kalanı inene kadar beklerdi.
+void WatchServer::prioritize(const std::shared_ptr<Stream>& stream) {
+  const Transfer* newest = nullptr;
+  for (const auto& [s, t] : transfers_)
+    if (t.stream == stream && t.file && t.waitingAt >= 0 && (!newest || t.serial > newest->serial)) newest = &t;
+  if (!newest || (stream->wanted && stream->asked == newest->waitingAt)) return;
+  stream->wanted = true;
+  stream->asked = newest->waitingAt;
+  stream->want(stream->asked);
 }
 
 void WatchServer::tick() {
@@ -181,6 +193,7 @@ void WatchServer::tick() {
   for (QTcpSocket* s : sockets) pump(s);  // pump tabloyu değiştirebilir
   bool busy = !transfers_.empty();
   for (auto& [token, stream] : streams_) {
+    prioritize(stream);
     if (!stream->wanted) continue;
     const bool watched = std::ranges::any_of(transfers_, [&](const auto& t) { return t.second.stream == stream; });
     stream->idleMs = watched ? 0 : stream->idleMs + kTickMs;

@@ -1,9 +1,11 @@
+#include <QTcpSocket>
 #include <QCryptographicHash>
 #include <QTemporaryDir>
 #include <QTest>
 #include <future>
 
 #include "backend.h"
+#include "watchserver.h"
 #include "server_fixture.h"
 
 class TestWatch : public QObject {
@@ -83,11 +85,34 @@ class TestWatch : public QObject {
     QVERIFY(f.readAll() == expected);
     QCOMPARE(get(address, {"Range: bytes=5-9"}).body, expected.mid(5, 5));  // bitince de aynı adres çalışır
   }
+  // Sarma anında eski ve yeni bağlantı birlikte açık kalır; öncelik hep bekleyen en yeni bağlantınındır.
+  void newestWaitingConnectionHasPriority() {
+    QFile file(path("v"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.resize(1000));
+    std::vector<kepce::Segment> ready{{0, 500, 100}, {500, 1000, 500}};
+    qint64 wanted = -2;
+    WatchServer server;
+    const QUrl address(server.open("v.mp4", [&] { return WatchServer::Source{{path("v")}, 1000, ready, false, true}; }, [&](qint64 at) { wanted = at; }));
+    const auto ask = [&](QTcpSocket& s, int from) {
+      s.connectToHost(address.host(), static_cast<quint16>(address.port()));
+      s.write("GET " + address.path(QUrl::FullyEncoded).toLatin1() + " HTTP/1.1\r\nRange: bytes=" + QByteArray::number(from) + "-\r\n\r\n");
+    };
+    QTcpSocket before, after;
+    ask(before, 0);
+    QTRY_COMPARE(wanted, 100);
+    ask(after, 500);
+    QTRY_COMPARE(wanted, 500);
+    ready[0].pos = 200;  // eski bağlantı biraz daha ilerleyip yine bekler
+    QTest::qWait(300);
+    QCOMPARE(wanted, 500);
+    after.abort();  // yenisi kapanınca bekleyen eskisi unutulmaz
+    QTRY_COMPARE(wanted, 200);
+  }
   void realVideoPlaysWhileDownloading() {
     // Dizini sonda duran mp4: oynatıcı önce sona, sonra başa atlar.
-    QCOMPARE(run("ffmpeg", {"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=duration=20:size=1280x720:rate=25", "-c:v", "libx264", "-preset", "ultrafast",
+    QCOMPARE(run("ffmpeg", {"-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=duration=40:size=1280x720:rate=25", "-c:v", "libx264", "-preset", "ultrafast",
                             "-b:v", "16M", "-minrate", "16M", "-maxrate", "16M", "-bufsize", "16M", "-x264-params", "nal-hrd=cbr", path("v.mp4")}), 0);
-    b_->add(url("rate=700000&file=" + path("v.mp4").toStdString()), "v.mp4");
+    b_->add(url("rate=1000000&file=" + path("v.mp4").toStdString()), "v.mp4");
     QVERIFY(ready());
     const QString address = QString::fromStdString(watch());
     QByteArray first, direct;

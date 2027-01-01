@@ -42,6 +42,12 @@ jobs:
         env:
           PYTHONUTF8: 1
         run: ctest --test-dir build --output-on-failure -j 4 --timeout 60
+      - name: İnerken izleme, art arda (zamanlama hatası ararken)
+        env:
+          PYTHONUTF8: 1
+          QT_QPA_PLATFORM: offscreen
+          KEPCE_TEST: 1
+        run: ctest --test-dir build -R realVideoPlaysWhileDownloading --repeat until-fail:6 --timeout 60
       - name: Düşen testlerin ayrıntısı
         if: failure()
         env:

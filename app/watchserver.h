@@ -37,6 +37,7 @@ class WatchServer : public QObject {
     std::function<Source()> source;
     std::function<void(qint64)> want;
     bool wanted = false;
+    qint64 asked = -1;  // en son istenen yer
     int idleMs = 0;
   };
   struct Transfer {
@@ -45,14 +46,17 @@ class WatchServer : public QObject {
     std::unique_ptr<QFile> file;
     qint64 at = 0, end = -1;  // end -1: boyut bilinmiyor
     qint64 waitingAt = -1;
+    quint64 serial = 0;  // büyük olan daha yeni
   };
   void accept();
   void answer(QTcpSocket* socket, Transfer& t);
   void pump(QTcpSocket* socket);
   void tick();
+  void prioritize(const std::shared_ptr<Stream>& stream);  // bekleyen en yeni bağlantının yerini ister
 
   QTcpServer server_;
   QTimer timer_;
+  quint64 nextSerial_ = 1;
   std::map<QByteArray, std::shared_ptr<Stream>> streams_;  // gizli ad -> akış
   std::map<QTcpSocket*, Transfer> transfers_;
 };
