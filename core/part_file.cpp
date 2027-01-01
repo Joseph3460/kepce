@@ -69,6 +69,7 @@ void PartFile::sync() {
 }
 
 fs::path PartFile::finish() {
+  sys::markFromInternet(partPath());  // işaret ad değişince de kalır
   finalPath_ = moveInto(partPath(), finalPath_.parent_path(), finalPath_.filename().string());
   return finalPath_;
 }

@@ -98,5 +98,16 @@ bool createPrivate(const fs::path& path) {
   return true;
 }
 
+// FAT gibi akış desteklemeyen disklerde yazılamaz; indirme yine de tamamlanır.
+void markFromInternet(const fs::path& path) {
+  const HANDLE h = ::CreateFileW((path.wstring() + L":Zone.Identifier").c_str(), GENERIC_WRITE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return;
+  constexpr char text[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+  DWORD written = 0;
+  ::WriteFile(h, text, sizeof text - 1, &written, nullptr);
+  ::CloseHandle(h);
+}
+
 }  // namespace kepce::sys
 #endif

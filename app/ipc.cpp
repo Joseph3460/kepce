@@ -1,13 +1,12 @@
 #include "ipc.h"
 
+#include <QDir>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QPointer>
-#ifndef _WIN32
-#include <unistd.h>
-#endif
+#include <QStandardPaths>
 
 namespace {
 void write(QLocalSocket* socket, const QJsonObject& object) {
@@ -21,7 +20,13 @@ QString Ipc::defaultName() {
 #ifdef _WIN32
   return "kepce-" + qEnvironmentVariable("USERNAME");
 #else
-  return "kepce-" + QString::number(::getuid());
+  // Yalnızca ad verilirse Qt kapıyı /tmp'ye koyar; orada başka bir kullanıcı aynı adı önceden alıp çerezleri okuyabilirdi.
+  QString folder = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);  // başkasınınsa boş döner
+  if (folder.isEmpty()) {
+    folder = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kepce";
+    QDir().mkpath(folder);
+  }
+  return folder + "/kepce.sock";
 #endif
 }
 

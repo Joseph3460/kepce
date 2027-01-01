@@ -18,4 +18,7 @@ int renameNoReplace(const std::filesystem::path& from, const std::filesystem::pa
 int lockFile(const std::filesystem::path& path);        // tek sahipli kilit; alınamazsa -1
 bool createPrivate(const std::filesystem::path& path);  // yoksa oluşturur; başka kullanıcılar okuyamaz
 
+// Windows, bu işareti taşıyan programı açmadan önce uyarır (SmartScreen). Linux'ta bir şey yapmaz.
+void markFromInternet(const std::filesystem::path& path);
+
 }  // namespace kepce::sys

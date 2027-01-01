@@ -1,3 +1,4 @@
+#include <QFileInfo>
 #include <QSettings>
 #include <QDirIterator>
 #include <QElapsedTimer>
@@ -42,6 +43,20 @@ class TestIpc : public QObject {
   int rows() const { return b_->downloads()->rowCount(); }
 
  private slots:
+  // Ortak klasördeki (ör. /tmp) kapıyı başka bir kullanıcı önceden açıp çerezleri alabilirdi.
+  void socketIsInPrivateFolder() {
+#ifdef _WIN32
+    QSKIP("Windows'ta adlandırılmış kanal kullanılır.");
+#endif
+    const QByteArray saved = qgetenv("KEPCE_SOCKET");
+    qunsetenv("KEPCE_SOCKET");
+    const QFileInfo socket(Ipc::defaultName());
+    if (!saved.isEmpty()) qputenv("KEPCE_SOCKET", saved);
+    QVERIFY2(socket.isAbsolute(), qPrintable(socket.filePath()));
+    const QFileInfo folder(socket.path());
+    QVERIFY(folder.isDir() && folder.isWritable());
+    QVERIFY(!(folder.permissions() & (QFile::WriteGroup | QFile::WriteOther)));
+  }
   void init() {
     tmp_ = std::make_unique<QTemporaryDir>();
     server_ = std::make_unique<TestServer>();

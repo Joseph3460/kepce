@@ -83,6 +83,18 @@ class TestEngineBasic : public QObject {
     QCOMPARE(second.log().size(), 1);
     QVERIFY(!second.log()[0]["headers"].toObject().contains("cookie"));
   }
+  void windowsKnowsItCameFromInternet() {
+#ifndef _WIN32
+    QSKIP("İşaret yalnızca Windows'ta var.");
+#endif
+    TestServer s;
+    EngineBox b;
+    const auto id = b.add(s.url("size=10"));
+    QVERIFY(b.reaches(id, State::Finished));
+    QFile mark(QString::fromStdString(b.info(id).finalPath.string()) + ":Zone.Identifier");
+    QVERIFY(mark.open(QIODevice::ReadOnly));
+    QVERIFY(mark.readAll().contains("ZoneId=3"));
+  }
   void headersCannotBeInjected() {
     TestServer s;
     EngineBox b;

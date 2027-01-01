@@ -72,5 +72,7 @@ bool createPrivate(const fs::path& path) {
   return true;
 }
 
+void markFromInternet(const fs::path&) {}
+
 }  // namespace kepce::sys
 #endif
