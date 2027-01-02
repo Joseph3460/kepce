@@ -23,8 +23,17 @@ if "-U" in args:
 url = args[-1]
 assert args[-2] == "--", "adres '--' ardından gelmeli"
 work = os.path.dirname(args[args.index("-o") + 1]) if "-o" in args else ""
+# Windows'ta iki süreç aynı anda sona ekleyince satırlardan biri kaybolur; sırayla yazılır.
+lock = os.environ["FAKE_LOG"] + ".kilit"
+for _ in range(500):
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
+        break
+    except OSError:
+        time.sleep(0.01)
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8", newline="\n") as f:
     f.write("\t".join(args) + "\n")
+os.remove(lock)
 
 
 def say(text):
