@@ -260,7 +260,7 @@ ICON, FIRST = (617, 23), (580, 62)  # simge ve altındaki menünün ilk satırı
 NOW, CLIP = (598, 109), (540, 145)  # bölüm panelinde "Son: şu an" ve "Bölümü indir"
 
 
-def download_from(name, what, shot=False, then=None):
+def download_from(name, what, shot=False, then=(), first=None):
     for p in finished(".mp4"):
         p.unlink()
     b.visit(web_base + "/" + name)
@@ -271,11 +271,11 @@ def download_from(name, what, shot=False, then=None):
     b.screenshot(ROOT / "build" / f"video-menu-{Path(browser).name}-{name}.png")
     if shot:
         b.screenshot(ROOT / "build" / f"video-{Path(browser).name}.png")
-    b.click(*FIRST)
+    b.click(*(first or FIRST))
     time.sleep(1.5)
-    if then:
-        b.screenshot(ROOT / "build" / f"ses-sor-{Path(browser).name}.png")
-        b.click(*then)
+    for n, place in enumerate(then):
+        b.screenshot(ROOT / "build" / f"ses-sor{n}-{Path(browser).name}.png")
+        b.click(*place)
         time.sleep(1.5)
     b.screenshot(ROOT / "build" / f"video-sonra-{Path(browser).name}-{name}.png")
     ok = wait(lambda: finished(".mp4"), 15)
@@ -297,13 +297,27 @@ def download_from(name, what, shot=False, then=None):
 download_from("dosya.html", "düz video")
 download_from("yayin.html", "akış (HLS)", shot=True)
 download_from("gizli.html", "gizli oynatıcı")
-download_from("ayri.html", "sesi ayrı yayın", then=(580, 99))  # hiçbir ses çalınmadı, o yüzden sorar
+download_from("ayri.html", "sesi ayrı yayın", then=[(580, 99)])  # hiçbir ses çalınmadı, o yüzden sorar
 download_from("altyazili.html", "altyazılı seçim")
 info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "csv=p=0", finished(".mp4")[0]],
                       capture_output=True, text=True).stdout.split() if finished(".mp4") else []
 check("audio,eng" in info and "subtitle,tur" in info, f"seçili ses ve altyazı indi ({info})")
+# Kepçe İngilizceyi anlasa bile kullanıcı menüden Türkçeyi seçer
+download_from("altyazili.html", "menüden seçilen ses", first=(560, 283), then=[(580, 99), (580, 99)])
+info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "csv=p=0", finished(".mp4")[0]],
+                      capture_output=True, text=True).stdout.split() if finished(".mp4") else []
+check("audio,tur" in info, f"menüden seçilen dil indi ({info})")
+download_from("gizli.html", "aynı sitede sonraki sayfa")  # süresi aynı; önceki sayfanın yayını karışmamalı
+last = json.loads((home / ".local/state/kepce/videolar.json").read_text())[-1]["media"]
+check(last.endswith("yayin.m3u8"), f"önceki sayfanın yayını karışmadı ({last.rsplit('/', 1)[-1]})")
+b.visit(web_base + "/gizli.html")
+b.click(*ICON)
+time.sleep(0.5)
+b.click(560, 283)
+time.sleep(1.5)
+b.screenshot(ROOT / "build" / f"tek-ses-{Path(browser).name}.png")
 download_from("anasiz.html", "ana listesi görülmeyen yayın")
-download_from("gomulu.html", "sorulan ses", then=(580, 136))  # "Hangi sesle insin?" altında ikinci satır
+download_from("gomulu.html", "sorulan ses", then=[(580, 136)])  # "Hangi sesle insin?" altında ikinci satır
 info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "csv=p=0", finished(".mp4")[0]],
                       capture_output=True, text=True).stdout.split() if finished(".mp4") else []
 check("audio,eng" in info, f"dublaj yerine seçilen ses indi ({info})")

@@ -141,7 +141,7 @@
   async function request(media, badge, message) {
     message = { ...message, requests: [...requests].reverse(), subtitle: shownSubtitle(media, message) };
     badge.busy = true;
-    note(badge, "Kepçe'ye gönderiliyor…");
+    note(badge, message.listSounds ? "Sesler aranıyor…" : "Kepçe'ye gönderiliyor…");
     const reply = await api.runtime.sendMessage(message).catch(() => null);
     badge.busy = false;
     if (reply?.ask?.length) return askSound(media, badge, message, reply.ask);
@@ -151,12 +151,21 @@
 
   // Seçili ses anlaşılmadı: kullanıcı seçer.
   function askSound(media, badge, message, names) {
-    const title = el("div", {
-      all: "initial", display: "block", color: "#fff", background: "#22303a", padding: "8px 12px", "border-radius": "8px",
+    const choose = (name) => {
+      const chosen = { ...message, listSounds: false, audioChoice: name };
+      if (message.listSounds) openChoices(media, badge, chosen);
+      else request(media, badge, chosen);
+    };
+    openMenu(badge, [heading("Hangi sesle insin?"), ...names.slice(0, 12).map((name) => item(Rules.soundLabel(name), () => choose(name)))]);
+  }
+
+  function heading(text) {
+    const line = el("div", {
+      all: "initial", display: "block", color: "#ffd166", background: "#22303a", padding: "8px 12px", "border-radius": "8px",
       font: "600 13px/1.35 system-ui, sans-serif", "box-shadow": "0 1px 5px rgba(0,0,0,.5)",
-    }, "Hangi sesle insin?");
-    title.setAttribute("role", "status");
-    openMenu(badge, [title, ...names.slice(0, 12).map((name) => item(Rules.soundLabel(name), () => request(media, badge, { ...message, audioChoice: name })))]);
+    }, text);
+    line.setAttribute("role", "status");
+    return line;
   }
 
   function toggle(media, badge) {
@@ -172,14 +181,22 @@
       title: document.title,
       // Bu çerçevenin istediği yayın listeleri, en yeni başta.
       manifests: [...manifests].reverse().slice(0, 8),
+      since: performance.timeOrigin,
       duration: Number.isFinite(media.duration) ? media.duration : 0,
     };
+    openChoices(media, badge, message);
+  }
+
+  // Kalite satırları; ses seçildiyse adı en üstte yazar.
+  function openChoices(media, badge, message) {
     const audioOnly = media.tagName === "AUDIO";
     const options = Rules.QUALITIES.filter(([id]) =>
-      choice.kind === "file" ? id === "best" : !audioOnly || id === "audio"
+      message.type === "file" ? id === "best" : (!audioOnly || id === "audio") && !(message.audioChoice && id === "subs")
     );
     const rows = options.map(([quality, label]) => item(label, () => request(media, badge, { ...message, quality })));
     if (message.duration > 1) rows.push(item("Bir bölümünü indir…", () => openClip(media, badge, message, audioOnly)));
+    if (message.audioChoice) rows.unshift(heading("Ses: " + Rules.soundLabel(message.audioChoice)));
+    else if (message.type === "video") rows.push(item("Ses dilini seç…", () => request(media, badge, { ...message, listSounds: true })));
     openMenu(badge, rows);
   }
 

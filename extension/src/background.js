@@ -70,11 +70,14 @@ async function fetchManifest(url) {
 }
 
 // Tıklanan videonun süresine uyan yayın listesini ve oynatıcıda seçili sesi bulur; yoksa boş metin.
-async function findManifest(tabId, senderUrl, listed, duration, requests) {
+async function findManifest(tabId, senderUrl, listed, duration, requests, since) {
   const list = await loadSeen();
   // Zen sekmeyi bildirmeyebilir; o zaman yayını isteyen siteye bakılır.
   const host = Rules.hostOf(senderUrl);
-  const mine = list.filter((s) => (tabId !== undefined && s.tab === tabId) || (host && Rules.hostOf(s.page) === host));
+  const near = list.filter((s) => (tabId !== undefined && s.tab === tabId) || (host && Rules.hostOf(s.page) === host));
+  // Aynı sitede önce açılmış sayfanın (ör. önceki bölüm) yayını karışmasın.
+  const fresh = near.filter((s) => s.time >= since);
+  const mine = fresh.length || listed.length ? fresh : near;
   const recent = [...new Set([...listed, ...mine.map((s) => s.url)])].slice(0, 10).map((url) => ({ url }));
   const read = await Promise.all(
     recent.map(async ({ url }) => {
@@ -103,8 +106,12 @@ async function sendVideo(message, sender) {
   // Bölüm kesilirken doğrudan dosya da yt-dlp ile alınır.
   const found = message.type === "file" && message.clipEnd !== undefined
     ? { url: message.url }
-    : await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0, message.requests || []);
+    : await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0, message.requests || [], message.since || 0);
   const media = found.url;
+  if (message.listSounds) {
+    const names = Rules.soundNames(found.info || {});
+    return names.length > 1 ? { ok: false, ask: names } : { ok: false, error: "Bu yayında seçilecek başka ses yok." };
+  }
   let audio = found.track || "", embedded = Boolean(found.embedded);
   if (message.audioChoice) {
     audio = message.audioChoice;

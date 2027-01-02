@@ -124,6 +124,11 @@ test("hangi sesin istendiği anlaşılmıyorsa sorar", () => {
     + '<AdaptationSet contentType="video"></AdaptationSet><AdaptationSet lang="eng"><Representation mimeType="audio/mp4"/></AdaptationSet></MPD>');
   assert.deepEqual(choice(dash), { track: "", embedded: false, ask: ["tur", "eng"] });
 });
+test("yayındaki sesleri listeler", () => {
+  const { soundNames } = KepceRules;
+  assert.deepEqual(soundNames({ audio: [{ name: "tr" }, { name: "en" }, { name: "tr" }] }), ["tr", "en"]);
+  assert.deepEqual(soundNames({}), []);
+});
 test("altyazıyı yazar ve bölüme göre kaydırır", () => {
   const { toVtt } = KepceRules;
   const cues = [{ startTime: 1, endTime: 2.5, text: "Merhaba\n\n--> dünya" }, { startTime: 3700, endTime: 3702, text: "son" }];

@@ -128,10 +128,12 @@
     return "";
   }
 
+  const soundNames = (info) => [...new Set((info.audio || []).map((t) => t.name))];
+
   // İnecek sesi belirler. track: adı, embedded: görüntünün içinde mi; ask doluysa anlaşılmadı, kullanıcı seçer.
   function audioChoice(master, info, requests) {
     const tracks = info.audio || [];
-    const names = [...new Set(tracks.map((t) => t.name))];
+    const names = soundNames(info);
     const ask = { track: "", embedded: false, ask: names };
     const sure = (track, embedded = false) => ({ track, embedded, ask: [] });
     if (info.dash) return names.length > 1 ? ask : sure("");
@@ -232,5 +234,5 @@
     }
   }
 
-  root.KepceRules = { soundLabel, pickAudio, audioChoice, chooseStream, toVtt, folderOf, bare, iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
+  root.KepceRules = { soundLabel, soundNames, pickAudio, audioChoice, chooseStream, toVtt, folderOf, bare, iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
 })(globalThis);

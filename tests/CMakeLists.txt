@@ -104,4 +104,4 @@ if(TARGET kepce-ui)
   target_compile_definitions(ui_shots PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}" ${FAKES})
 endif()
 
-add_test(NAME test_extension COMMAND node --test ${PROJECT_SOURCE_DIR}/extension/test/rules.test.js)
+add_test(NAME test_extension COMMAND node --test ${PROJECT_SOURCE_DIR}/extension/test/rules.test.js ${PROJECT_SOURCE_DIR}/extension/test/background.test.js)

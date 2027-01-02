@@ -64,7 +64,7 @@ Kepçe dosyayı parçalara bölüp aynı anda indirir. Bu, site bağlantı baş�
 2. Simgeye tıkla.
 3. Kaliteyi, **Yalnızca ses (MP3)** veya **Yalnızca altyazı** seçeneğini seç.
 
-**Dublajlı veya altyazılı:** Önce sitenin oynatıcısında istediğini seç, video birkaç saniye oynasın, sonra simgeye bas. Kepçe o an dinlediğin sesi indirir, ekrandaki altyazıyı da videonun içine koyar. Ne seçildiği simgenin altında yazar (`Ses: … · Altyazı: …`). Hangi sesi dinlediğin anlaşılmazsa Kepçe **Hangi sesle insin?** diye sorar; istediğin dile bas.
+**Dublajlı veya altyazılı:** Önce sitenin oynatıcısında istediğini seç, video birkaç saniye oynasın, sonra simgeye bas. Kepçe o an dinlediğin sesi indirir, ekrandaki altyazıyı da videonun içine koyar. Ne seçildiği simgenin altında yazar (`Ses: … · Altyazı: …`). Hangi sesi dinlediğin anlaşılmazsa Kepçe **Hangi sesle insin?** diye sorar; istediğin dile bas. Dili kendin belirlemek için menüdeki **Ses dilini seç…** satırını kullan; yayında birden fazla ses varsa listelenir.
 
 Video oynarken fare 2,5 saniye durursa simge kaybolur. Video duraklatılmışsa ekranda kalır.
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Kepçe",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Tarayıcıdaki indirmeleri Kepçe indirme yöneticisine aktarır.",
   "browser_specific_settings": {
     "gecko": {
