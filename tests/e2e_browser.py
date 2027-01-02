@@ -231,6 +231,19 @@ goruntu.m3u8
   document.querySelector('track').track.mode = 'showing';
 })();"""))
 (site / "yayin.html").write_text(page % ("Deneme yayını", "yayin.m3u8"))
+hidden = (site / "gizli.html").read_text()
+fetches = lambda *urls: "".join(f"  await (await fetch('{u}')).arrayBuffer();\n" for u in urls)
+start = "  await (await fetch(['yay', 'in.m3', 'u8'].join(''))).text();\n"
+assert start in hidden
+# Ana liste hiç görülmüyor; son istenen, sesin listesi
+(site / "anasiz.html").write_text(hidden.replace(start, fetches("goruntu.m3u8", "ses.m3u8")))
+# Dublaj görüntünün içinde, orijinal ses ayrı; ikisi de dinlenmiş olabilir
+(site / "gomulu.m3u8").write_text((site / "ayri.m3u8").read_text().replace(',URI="ses.m3u8"', "").replace("goruntu.m3u8", "yayin.m3u8"))
+(site / "gomulu.html").write_text(hidden.replace(start, fetches("gomulu.m3u8", "yayin.m3u8", "en/ses.m3u8", "en/ses0.ts")))
+# Önce dublajlı yayın, yüzlerce istek, sonra "altyazılı"ya geçiş
+(site / "orijinal.m3u8").write_text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\nyayin.m3u8\n")
+(site / "degisen.html").write_text(hidden.replace(start, fetches("ayri.m3u8", "ses.m3u8") +
+                                   "  for (let i = 0; i < 300; i++) await (await fetch('tr.vtt?' + i)).text();\n" + fetches("orijinal.m3u8")))
 web = subprocess.Popen([sys.executable, "-m", "http.server", "0", "--bind", "127.0.0.1", "-d", site], stdout=subprocess.PIPE,
                        stderr=subprocess.DEVNULL, text=True, env=os.environ | {"PYTHONUNBUFFERED": "1"})
 started.append(web)
@@ -247,7 +260,7 @@ ICON, FIRST = (617, 23), (580, 62)  # simge ve altındaki menünün ilk satırı
 NOW, CLIP = (598, 109), (540, 145)  # bölüm panelinde "Son: şu an" ve "Bölümü indir"
 
 
-def download_from(name, what, shot=False):
+def download_from(name, what, shot=False, then=None):
     for p in finished(".mp4"):
         p.unlink()
     b.visit(web_base + "/" + name)
@@ -260,6 +273,10 @@ def download_from(name, what, shot=False):
         b.screenshot(ROOT / "build" / f"video-{Path(browser).name}.png")
     b.click(*FIRST)
     time.sleep(1.5)
+    if then:
+        b.screenshot(ROOT / "build" / f"ses-sor-{Path(browser).name}.png")
+        b.click(*then)
+        time.sleep(1.5)
     b.screenshot(ROOT / "build" / f"video-sonra-{Path(browser).name}-{name}.png")
     ok = wait(lambda: finished(".mp4"), 15)
     jobs = home / ".local/state/kepce/videolar.json"
@@ -280,11 +297,19 @@ def download_from(name, what, shot=False):
 download_from("dosya.html", "düz video")
 download_from("yayin.html", "akış (HLS)", shot=True)
 download_from("gizli.html", "gizli oynatıcı")
-download_from("ayri.html", "sesi ayrı yayın")
+download_from("ayri.html", "sesi ayrı yayın", then=(580, 99))  # hiçbir ses çalınmadı, o yüzden sorar
 download_from("altyazili.html", "altyazılı seçim")
 info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "csv=p=0", finished(".mp4")[0]],
                       capture_output=True, text=True).stdout.split() if finished(".mp4") else []
 check("audio,eng" in info and "subtitle,tur" in info, f"seçili ses ve altyazı indi ({info})")
+download_from("anasiz.html", "ana listesi görülmeyen yayın")
+download_from("gomulu.html", "sorulan ses", then=(580, 136))  # "Hangi sesle insin?" altında ikinci satır
+info = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language", "-of", "csv=p=0", finished(".mp4")[0]],
+                      capture_output=True, text=True).stdout.split() if finished(".mp4") else []
+check("audio,eng" in info, f"dublaj yerine seçilen ses indi ({info})")
+download_from("degisen.html", "sonradan açılan yayın")
+last = json.loads((home / ".local/state/kepce/videolar.json").read_text())[-1]["media"]
+check(last.endswith("orijinal.m3u8"), f"son seçilen yayın indi ({last.rsplit('/', 1)[-1]})")
 
 # Simge oynatıcının düğmeleri gibi kaybolur (siyah video üstünde yeşil aranır)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:duration=60", "-pix_fmt", "yuv420p",

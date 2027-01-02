@@ -711,6 +711,10 @@ QString Backend::addVideo(VideoRequest r, const QString& when) {
   r.url = cleanUrl(r.url);
   r.media = cleanUrl(r.media);
   r.referer = cleanUrl(r.referer);
+  QStringList others;
+  for (const QString& o : std::as_const(r.others))
+    if (const QString url = cleanUrl(o); !url.isEmpty() && url != r.media && url != r.url && others.size() < 4) others << url;
+  r.others = r.media.isEmpty() ? QStringList() : others;
   r.title = r.title.simplified().left(200);
   r.userAgent = r.userAgent.simplified().left(500);
   r.audioTrack = r.audioTrack.left(200).remove(QRegularExpression("[\\x00-\\x1f]"));

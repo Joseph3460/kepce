@@ -69,7 +69,8 @@ void Ipc::handle(QLocalSocket* socket, const QByteArray& line) {
         VideoRequest{m["url"].toString(), m["title"].toString(), m["quality"].toString(), m["media"].toString(),
                      m["referer"].toString(), m["userAgent"].toString(), m["cookies"].toArray(),
                      m["clipStart"].toInt(), m["clipEnd"].toInt(), {}, 0, m["audioTrack"].toString(),
-                     m["subtitle"].toString(), m["subtitleLang"].toString()});
+                     m["subtitle"].toString(), m["subtitleLang"].toString(), m["audioEmbedded"].toBool(),
+                     m["others"].toVariant().toStringList()});
     if (error.isEmpty()) emit backend_.browserDownloadStarted(m["title"].toString());
     return write(socket, {{"ok", error.isEmpty()}, {"error", error}});
   }

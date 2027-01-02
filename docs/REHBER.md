@@ -64,7 +64,7 @@ Kepçe dosyayı parçalara bölüp aynı anda indirir. Bu, site bağlantı baş�
 2. Simgeye tıkla.
 3. Kaliteyi, **Yalnızca ses (MP3)** veya **Yalnızca altyazı** seçeneğini seç.
 
-**Dublajlı veya altyazılı:** Önce sitenin oynatıcısında istediğini seç, video birkaç saniye oynasın, sonra simgeye bas. Kepçe o an dinlediğin sesi indirir, ekrandaki altyazıyı da videonun içine koyar. Ne seçildiği simgenin altında yazar (`Ses: … · Altyazı: …`). Yazmıyorsa site bunu bildirmiyordur ve varsayılan ses iner.
+**Dublajlı veya altyazılı:** Önce sitenin oynatıcısında istediğini seç, video birkaç saniye oynasın, sonra simgeye bas. Kepçe o an dinlediğin sesi indirir, ekrandaki altyazıyı da videonun içine koyar. Ne seçildiği simgenin altında yazar (`Ses: … · Altyazı: …`). Hangi sesi dinlediğin anlaşılmazsa Kepçe **Hangi sesle insin?** diye sorar; istediğin dile bas.
 
 Video oynarken fare 2,5 saniye durursa simge kaybolur. Video duraklatılmışsa ekranda kalır.
 
@@ -244,6 +244,7 @@ Biten indirmeye sağ tıkla → **Dosyayı denetle…**
 
 - **Video simgesi çıkmıyor:** Fareyi videonun üstünde oynat. Olmazsa eklenti penceresinde simgenin ve sitenin açık olduğuna bak. Çok küçük videolarda simge çıkmaz.
 - **Eklenti Kepçe'ye ulaşamıyor:** Kepçe'yi bir kez uygulama menüsünden aç, tarayıcıyı yeniden başlat.
+- **"Yalnızca ses bulundu" yazıyor:** Videoyu birkaç saniye oynatıp simgeye yeniden bas; Kepçe görüntünün adresini oynatıcı isteyince öğrenir.
 - **Video inmiyor:** Siteler sık değişir. Windows'ta satırda çıkan **Güncelle** düğmesine bas; Linux'ta sistemini güncelle.
 - **İndirme başlamıyor:** Alttaki **Saatler** aralığına ve aynı anda inecek dosya sayısına bak.
 - **Güncellemeden sonra yeni özellikler yok:** Tepsiden **Çık** deyip Kepçe'yi yeniden aç.

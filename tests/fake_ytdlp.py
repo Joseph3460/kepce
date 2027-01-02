@@ -62,6 +62,22 @@ if "sessiz" in url:  # görüntüsü ve sesi ayrı, biçimleri yazılmamış yay
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", *source, final], check=True)
     say("KEPCE-DOSYA|" + final)
     sys.exit(0)
+if "/hls/" in url:  # adı ne içerdiğini söyler: g görüntü, s ses, gs ikisi; "ek" varsa ayrıca seçilebilir sesler
+    import subprocess
+    name, form = url.rsplit("/", 1)[1], args[args.index("-f") + 1]
+    only = form.startswith("ba")
+    if only and "ek" not in name and not form.endswith("/b"):
+        print("ERROR: [generic] x: Requested format is not available", file=sys.stderr)
+        sys.exit(1)
+    kind = "s" if only and "ek" in name else name.split("-")[0]
+    final = args[args.index("-o") + 1].replace("%(title).150B", "Sayfa").replace("%(ext)s", "mp4")
+    inputs = (["-f", "lavfi", "-i", "testsrc=size=64x64:duration=1"] if "g" in kind else []) + (
+        ["-f", "lavfi", "-i", "sine=duration=1"] if "s" in kind else [])
+    language = ["-metadata:s:a:0", "language=" + ("eng" if only else "tur")] if "s" in kind else []
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-pix_fmt", "yuv420p", *language, final], check=True)
+    say("KEPCE-DIL|" + ("eng" if only else "tur"))
+    say("KEPCE-DOSYA|" + final)
+    sys.exit(0)
 audio = "-x" in args
 part = os.path.join(work, "yarim.part")
 done = os.path.getsize(part) if os.path.exists(part) else 0

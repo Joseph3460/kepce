@@ -108,8 +108,8 @@
   function audioTracks(text) {
     return [...text.matchAll(/^#EXT-X-MEDIA:(.*)$/gm)]
       .map(([, line]) => Object.fromEntries([...line.matchAll(/([A-Z0-9-]+)=(?:"([^"]*)"|([^,]*))/g)].map((m) => [m[1], m[2] ?? m[3]])))
-      .filter((a) => a.TYPE === "AUDIO" && a.URI && a.NAME)
-      .map((a) => ({ name: a.NAME, uri: a.URI }));
+      .filter((a) => a.TYPE === "AUDIO" && a.NAME)
+      .map((a) => ({ name: a.NAME, uri: a.URI || "" })); // adresi yoksa ses görüntünün içindedir
   }
 
   const bare = (url) => url.split(/[?#]/)[0];
@@ -118,7 +118,6 @@
   // Oynatıcının o an dinlettiği ses: listesi veya parçaları en son istenen kanal. Anlaşılmıyorsa boş.
   // requests: sayfanın istediği adresler ve klasörler, en yeni başta.
   function pickAudio(master, variant, tracks, requests) {
-    if (tracks.length < 2) return "";
     const full = tracks.map((t) => bare(new URL(t.uri, master).href));
     const folders = full.map(folderOf);
     const shared = (f) => folders.filter((x) => x === f).length > 1 || f === folderOf(new URL(variant || "", master).href);
@@ -127,6 +126,27 @@
       if (i >= 0) return tracks[i].name;
     }
     return "";
+  }
+
+  // İnecek sesi belirler. track: adı, embedded: görüntünün içinde mi; ask doluysa anlaşılmadı, kullanıcı seçer.
+  function audioChoice(master, info, requests) {
+    const tracks = info.audio || [];
+    const names = [...new Set(tracks.map((t) => t.name))];
+    const ask = { track: "", embedded: false, ask: names };
+    const sure = (track, embedded = false) => ({ track, embedded, ask: [] });
+    if (info.dash) return names.length > 1 ? ask : sure("");
+    const apart = tracks.filter((t) => t.uri);
+    const inside = tracks.find((t) => !t.uri);
+    const found = pickAudio(master, info.variant, apart, requests);
+    if (inside) return found ? ask : sure(names.length > 1 ? inside.name : "", names.length > 1);
+    if (found) {
+      // Ortak klasörde yalnızca listenin istendiği bilinir; iki ses de açılmışsa sonuncusu belli değildir.
+      const lists = apart.map((t) => ({ name: t.name, url: bare(new URL(t.uri, master).href) }));
+      const opened = new Set(lists.filter((l) => requests.includes(l.url)).map((l) => l.name));
+      const folders = new Set(lists.map((l) => folderOf(l.url)));
+      return folders.size < lists.length && opened.size > 1 ? ask : sure(found);
+    }
+    return names.length > 1 ? ask : sure("");
   }
 
   // Ekrandaki altyazıyı WebVTT metnine çevirir; bölüm iniyorsa (start, end) zamanları kaydırır.
@@ -149,16 +169,23 @@
     if (/<MPD[\s>]/.test(text)) {
       const t = /mediaPresentationDuration="P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?"/.exec(text);
       const [, d = 0, h = 0, m = 0, s = 0] = t || [];
-      return { master: true, duration: +d * 86400 + +h * 3600 + +m * 60 + +s, variant: "" };
+      const audio = [...text.matchAll(/<AdaptationSet\b[\s\S]*?<\/AdaptationSet>/g)]
+        .filter(([set]) => /(contentType="audio"|mimeType="audio\/)/.test(set))
+        .map(([set]) => ({ name: /\blang="([^"]+)"/.exec(set)?.[1] || "", uri: "" }))
+        .filter((a) => a.name);
+      return { master: true, dash: true, duration: +d * 86400 + +h * 3600 + +m * 60 + +s, variant: "", audio };
     }
     if (!text.trimStart().startsWith("#EXTM3U")) return null;
     if (text.includes("#EXT-X-STREAM-INF")) {
       const variant = /#EXT-X-STREAM-INF[^\n]*\n(?:#[^\n]*\n|\s*\n)*([^#\s][^\n]*)/.exec(text);
-      return { master: true, duration: 0, variant: variant ? variant[1].trim() : "", audio: audioTracks(text) };
+      const audio = audioTracks(text);
+      const videos = [...text.matchAll(/#EXT-X-STREAM-INF[^\n]*\n(?:#[^\n]*\n|\s*\n)*([^#\s][^\n]*)/g)].map((m) => m[1].trim());
+      return { master: true, duration: 0, variant: variant ? variant[1].trim() : "", audio, children: [...videos, ...audio.map((a) => a.uri).filter(Boolean)] };
     }
     let duration = 0;
     for (const [, seconds] of text.matchAll(/#EXTINF:([\d.]+)/g)) duration += +seconds;
-    return { master: false, duration, variant: "" };
+    const soundOnly = /^[^#\n]*\.(aac|m4a|mp3|ac3|ec3|opus)(\?|\s|$)/im.test(text);
+    return { master: false, duration, variant: "", ...(soundOnly && { soundOnly }) };
   }
 
   // Videonun süresiyle uyuşan listeyi, eşitlikte ana listeyi (bütün kaliteler) seçer.
@@ -174,11 +201,36 @@
     return "";
   }
 
+  // İndirilecek yayın: { url, others }. others: ana liste görülmediyse aynı süredeki öteki listeler;
+  // görüntü ve ses ayrı olabilir, uygulama inen dosyaya bakıp eksiğini bunlardan tamamlar.
+  function chooseStream(manifests, duration) {
+    const list = manifests.map((m) => ({ ...m, children: (m.children || []).map((c) => bare(new URL(c, m.url).href)) }));
+    for (const m of list)
+      if (m.master && !m.duration) m.duration = list.find((x) => !x.master && m.children.includes(bare(x.url)))?.duration || 0;
+    const owned = new Set(list.flatMap((m) => m.children));
+    const free = list.filter((m) => !owned.has(bare(m.url))).sort((a, b) => !!a.soundOnly - !!b.soundOnly);
+    const url = pickManifest(free, duration);
+    const chosen = free.find((m) => m.url === url);
+    if (!chosen || chosen.master) return { url, others: [] };
+    const near = (m) => m.duration > 0 && Math.abs(m.duration - chosen.duration) <= Math.max(2, chosen.duration * 0.02);
+    return { url, others: free.filter((m) => m !== chosen && near(m)).map((m) => m.url).slice(0, 4) };
+  }
+
   // Simge oynatıcının kendi düğmeleri gibi davranır: video oynarken fare durunca kaybolur.
   const ICON_IDLE_MS = 2500;
   function iconShown({ paused, audio, held, idleMs }) {
     return Boolean(paused || audio || held) || idleMs < ICON_IDLE_MS;
   }
 
-  root.KepceRules = { pickAudio, toVtt, folderOf, bare, iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
+  // "tur" -> "Türkçe"; zaten ad olanlar olduğu gibi kalır.
+  function soundLabel(name) {
+    if (!/^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(name)) return name;
+    try {
+      return new Intl.DisplayNames(["tr"], { type: "language" }).of(name) || name;
+    } catch {
+      return name;
+    }
+  }
+
+  root.KepceRules = { soundLabel, pickAudio, audioChoice, chooseStream, toVtt, folderOf, bare, iconShown, ICON_IDLE_MS, timeText, parseTime, readClip, QUALITIES, bigEnough, mediaChoice, onScreen, permalink, isManifest, readManifest, pickManifest, DEFAULTS, hostOf, isExcluded, sizeOf, shouldCapture, cookieHeader };
 })(globalThis);

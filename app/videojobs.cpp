@@ -24,6 +24,7 @@ constexpr const char* kClipping = "Seçilen bölüm indiriliyor…";
 constexpr const char* kSound = "Sesi indiriliyor…";
 constexpr const char* kMerging = "Birleştiriliyor…";
 constexpr const char* kMaybeOutdated = "Video indirilemedi. Site değişmiş olabilir; yt-dlp'yi güncellemeyi dene.";
+constexpr const char* kOnlySound = "Yalnızca ses bulundu, görüntüsü indirilemedi. Videoyu biraz oynatıp yeniden dene.";
 constexpr const char* kNoVideo = "Bu sayfada indirilebilir video bulunamadı.";
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
@@ -39,13 +40,16 @@ QString clipSuffix(const VideoRequest& r) {
 // Yavaş bilgisayarda ffprobe geç açılabilir; erken vazgeçmek sessiz videoyu sesli saydırırdı.
 constexpr int kProbeMs = 30000;
 
-// Görüntüsü olup sesi olmayan dosya. Okunamayan dosya için false.
-bool isSilentVideo(const QString& file) {
+struct Streams {
+  bool video = false, audio = false;
+};
+// Dosyanın içindekiler; okunamıyorsa ikisi de false.
+Streams streamsOf(const QString& file) {
   QProcess probe;
   probe.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file}, QIODevice::ReadOnly);
-  if (!probe.waitForFinished(kProbeMs)) return false;
+  if (!probe.waitForFinished(kProbeMs)) return {};
   const QByteArray streams = probe.readAllStandardOutput();
-  return streams.contains("video") && !streams.contains("audio");
+  return {streams.contains("video"), streams.contains("audio")};
 }
 
 // yt-dlp, videonun dışında kalan aralıkta boş dosya bırakıp "başarılı" der.
@@ -76,7 +80,8 @@ VideoJobs::VideoJobs(const QString& savePath, QObject* parent) : QObject(parent)
     if (job.info.state == State::Downloading) job.info.state = State::Queued;
     job.request = {o["url"].toString(),   o["title"].toString(),   o["quality"].toString(), o["media"].toString(),
                    o["referer"].toString(), o["userAgent"].toString(), {},                     o["clipStart"].toInt(),
-                   o["clipEnd"].toInt(), {}, o["number"].toInt(), o["audioTrack"].toString(), {}, o["subtitleLang"].toString()};
+                   o["clipEnd"].toInt(), {}, o["number"].toInt(), o["audioTrack"].toString(), {}, o["subtitleLang"].toString(),
+                   o["audioEmbedded"].toBool(), o["others"].toVariant().toStringList()};
     job.folder = o["folder"].toString();
   }
 }
@@ -107,6 +112,8 @@ void VideoJobs::save() const {
                        {"number", job.request.number},
                        {"audioTrack", job.request.audioTrack},
                        {"subtitleLang", job.request.subtitleLang},
+                       {"audioEmbedded", job.request.audioEmbedded},
+                       {"others", QJsonArray::fromStringList(job.request.others)},
                        {"folder", job.folder}};
   QSaveFile f(savePath_);
   if (!f.open(QIODevice::WriteOnly)) return;
@@ -202,7 +209,17 @@ void VideoJobs::writeCookies(const Job& job, const QJsonArray& cookies) const {
 QStringList VideoJobs::sources(const Job& job) {
   const VideoRequest& r = job.request;
   if (r.media.isEmpty()) return {r.url};
-  return isKnownSite(r.url) ? QStringList{r.url, r.media} : QStringList{r.media, r.url};
+  if (isKnownSite(r.url)) return {r.url, r.media};
+  return QStringList{r.media} + r.others + QStringList{r.url};
+}
+
+// Sessiz inen görüntünün sesi: önce aynı adres, sonra öteki yayın listeleri.
+QStringList VideoJobs::soundSources(const Job& job) {
+  const QString current = sources(job).value(static_cast<qsizetype>(job.source));
+  QStringList all{current};
+  for (const QString& url : sources(job))
+    if (url != current && url != job.request.url) all << url;
+  return all;
 }
 
 bool VideoJobs::isKnownSite(const QString& url) {
@@ -254,6 +271,9 @@ void VideoJobs::start() {
 void VideoJobs::launch(Job& job) {
   job.step = Job::Step::Video;
   job.video.clear();
+  job.sound.clear();
+  job.soundSource = 0;
+  job.videoHasSound = false;
   job.soundLang.clear();
   job.sizeAnnounced = false;
   download(job);
@@ -281,24 +301,29 @@ void VideoJobs::download(Job& job) {
                    "--print", "after_move:KEPCE-DIL|%(language)s", "--print", "after_move:KEPCE-DOSYA|%(filepath)s"};
   // YouTube bir JavaScript çalıştırıcısı ister; yt-dlp Node'u ancak söylenirse kullanır.
   if (!QStandardPaths::findExecutable("node").isEmpty()) args << "--js-runtimes" << "node";
-  const QString url = sources(job).value(static_cast<qsizetype>(job.source));
+  const bool soundStep = job.step == Job::Step::Sound;
+  const QString url = soundStep ? soundSources(job).value(job.soundSource) : sources(job).value(static_cast<qsizetype>(job.source));
   const VideoRequest& r = job.request;
+  const bool stream = url != r.url;  // sayfa değil, yakalanan yayın
   // Oynatıcıda seçili ses; adı yalnızca yakalanan yayın listesinde geçerlidir.
   QString chosen;
-  if (url == r.media && !r.audioTrack.isEmpty())
-    chosen = "ba[format_note=\"" + QString(r.audioTrack).replace("\\", "\\\\").replace("\"", "\\\"") + "\"]";
+  if (url == r.media && !r.audioTrack.isEmpty() && !r.audioEmbedded) {
+    const QString name = QString(r.audioTrack).replace("\\", "\\\\").replace("\"", "\\\"");
+    chosen = "ba[format_note=\"" + name + "\"]/ba[language=\"" + name + "\"]";  // HLS adla, DASH dille tanınır
+  }
   const QString sound = chosen.isEmpty() ? "ba" : chosen + "/ba";
   if (job.request.quality == "subs") {
     args << "--skip-download" << "--write-subs" << "--write-auto-subs" << "--sub-langs" << "tr(-TR)?,en(-US|-GB|-orig)?"
          << "--convert-subs" << "srt";
-  } else if (job.step == Job::Step::Sound) {
-    args << "-f" << sound;
+  } else if (soundStep) {
+    // Tek başına duran listenin içeriği bilinmez ("b"); görüntünün kendi sesi varsa yalnızca seçilen ses onun yerini alır.
+    args << "-f" << (job.soundSource > 0 ? QString("ba/b") : job.videoHasSound ? chosen : sound);
   } else if (job.request.quality == "audio") {
-    args << "-f" << sound + "/b" << "-x" << "--audio-format" << "mp3" << "--audio-quality" << "0";
+    args << "-f" << (stream && r.audioEmbedded ? QString("b[acodec!=none]/") : QString()) + sound + "/b" << "-x" << "--audio-format" << "mp3" << "--audio-quality" << "0";
   } else {
     const QString limit = job.request.quality == "best" ? QString() : "[height<=" + job.request.quality + "]";
     // Aynı çözünürlükte her oynatıcının açtığı mp4 yeğlenir.
-    args << "-f" << (chosen.isEmpty() ? QString() : "bv*" + limit + "+" + chosen + "/") + "bv*" + limit + "+ba/b" + limit + "/b" << "-S" << "res,fps,ext:mp4:m4a"
+    args << "-f" << (chosen.isEmpty() ? "bv*" + limit + "+ba/b" + limit + "/b" : "bv*" + limit + "/b" + limit + "/b") << "-S" << "res,fps,ext:mp4:m4a"
          << "--merge-output-format" << "mp4/mkv";
   }
   if (job.request.isClip()) {
@@ -310,7 +335,7 @@ void VideoJobs::download(Job& job) {
   if (QFile::exists(cookieFile(job))) args << "--cookies" << cookieFile(job);
   if (!r.userAgent.isEmpty() && !isKnownSite(r.url)) args << "--user-agent" << r.userAgent;
   QString name = "%(title).150B";
-  if (url == r.media) {
+  if (stream) {
     // Yayın listesinin adı "index" gibi anlamsızdır; sayfanın başlığı kullanılır.
     name = qs(sanitizeFilename(r.title.left(70).replace('/', ' ').toStdString())).replace("%", "%%");
     if (!r.referer.isEmpty()) {
@@ -326,7 +351,8 @@ void VideoJobs::download(Job& job) {
   run(job, exe, args);
 }
 
-void VideoJobs::fetchSound(Job& job) {
+void VideoJobs::fetchSound(Job& job, bool videoHasSound) {
+  job.videoHasSound = videoHasSound;
   job.step = Job::Step::Sound;
   job.video = job.file;
   download(job);
@@ -445,8 +471,13 @@ void VideoJobs::onFinished(qint64 id, int exitCode, QProcess::ExitStatus status)
 
   const bool ok = status == QProcess::NormalExit && exitCode == 0 && QFileInfo::exists(job.file);
   if (job.step == Job::Step::Sound) {
-    if (ok) return merge(job, job.file);  // kopyası gider; merge job.file değerini değiştirir
-    if (!job.errors.contains("Requested format is not available")) {
+    if (ok && streamsOf(job.file).audio) return merge(job, job.file);  // kopyası gider; merge job.file değerini değiştirir
+    const bool missing = ok || job.soundSource > 0 || job.errors.contains("Requested format is not available");
+    if (missing && !job.videoHasSound && job.soundSource + 1 < soundSources(job).size()) {
+      ++job.soundSource;
+      return download(job);
+    }
+    if (!missing) {
       fail(job, "Görüntü indi ama sesi indirilemedi. Yeniden dene; görüntü baştan inmez.");
       emit runningChanged();
       return start();
@@ -466,7 +497,28 @@ void VideoJobs::onFinished(qint64 id, int exitCode, QProcess::ExitStatus status)
     QFile::remove(job.video);
     if (QFile::rename(job.file, named)) job.file = named;
   } else if (ok && job.request.quality != "audio" && job.request.quality != "subs") {
-    if (isSilentVideo(job.file)) return fetchSound(job);
+    const Streams in = streamsOf(job.file);
+    const bool stream = sources(job).value(static_cast<qsizetype>(job.source)) != job.request.url;
+    if (in.video && !in.audio) {
+      if (job.sound.isEmpty()) return fetchSound(job, false);
+      job.video = job.file;
+      return merge(job, job.sound);
+    }
+    if (stream && in.audio && !in.video) {  // yakalanan, sesin listesiymiş; görüntü öteki listelerde olabilir
+      if (job.firstError.isEmpty()) job.firstError = kOnlySound;
+      if (static_cast<qsizetype>(job.source) < job.request.others.size()) {
+        const QString kept = workDir(job) + "/ayri-ses." + QFileInfo(job.file).suffix();
+        if (job.sound.isEmpty() && QFile::rename(job.file, kept)) job.sound = kept;
+        else QFile::remove(job.file);
+        ++job.source;
+        return download(job);
+      }
+      job.errors = "ERROR: " + QString(kOnlySound);
+      job.file.clear();
+    } else if (stream && in.video && !job.request.audioTrack.isEmpty() && !job.request.audioEmbedded &&
+               sources(job).value(static_cast<qsizetype>(job.source)) == job.request.media) {
+      return fetchSound(job, true);  // yt-dlp görüntünün içindeki sesi (ör. dublaj) seçilenle değiştirmez
+    }
     if (QFile::exists(subtitleFile(job)) && hasContent(job.file)) {
       job.video = job.file;
       return merge(job, {});
@@ -485,7 +537,7 @@ void VideoJobs::onFinished(qint64 id, int exitCode, QProcess::ExitStatus status)
     for (const QString& line : job.errors.split('\n'))
       if (line.startsWith("ERROR")) error += line + '\n';
     if (static_cast<qsizetype>(job.source) + 1 < sources(job).size() && !error.contains("DRM")) {
-      job.firstError = errorText(error);
+      if (job.firstError.isEmpty()) job.firstError = errorText(error);
       ++job.source;  // bu adres olmadı, sıradakini dene
       clean(job);
       job.info.size = -1;
@@ -571,7 +623,7 @@ void VideoJobs::pause(qint64 id, State target) {
 void VideoJobs::resume(qint64 id) {
   Job& job = jobs_.at(id);
   if (job.info.state != State::Paused && job.info.state != State::Error && job.info.state != State::Scheduled) return;
-  if (job.info.state == State::Error) job.source = 0;
+  if (job.info.state == State::Error) job.source = 0, job.firstError.clear();
   job.info.note.clear();
   job.info.error = ErrorCode::None;
   setState(job, State::Queued);
@@ -583,6 +635,7 @@ void VideoJobs::restart(qint64 id) {
   stop(job);
   clean(job);
   job.source = 0;
+  job.firstError.clear();
   job.info.note.clear();
   job.info.error = ErrorCode::None;
   job.info.finalPath.clear();

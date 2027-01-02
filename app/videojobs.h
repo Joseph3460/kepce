@@ -24,6 +24,8 @@ struct VideoRequest {
   // Oynatıcıda o an seçili olanlar; bilinmiyorsa boş.
   QString audioTrack;              // yayın listesindeki ses adı
   QString subtitle, subtitleLang;  // WebVTT metni ve dili ("tr"); metin subtitleFile() içinde saklanır
+  bool audioEmbedded = false;      // seçili ses görüntünün içinde, ayrıca indirilmez
+  QStringList others;              // aynı sürede öteki yayın listeleri; biri görüntü, öteki ses olabilir
 
   bool isClip() const { return clipStart > 0 || clipEnd > 0; }
 };
@@ -76,6 +78,9 @@ class VideoJobs : public QObject {
     enum class Step { Video, Sound, Merge } step = Step::Video;
     QString soundLang;          // ayrıca inen sesin dili ("tur")
     QString video;              // Sound ve Merge adımlarında, inmiş görüntü
+    bool videoHasSound = false;  // video'nun içinde ses var; ayrı ses bulunamazsa o kalır
+    QString sound;              // görüntü ararken inen ses
+    int soundSource = 0;        // soundSources() içinde denenen adres
     bool sizeAnnounced = false;  // yt-dlp toplam boyutu baştan bildirdi
     std::unique_ptr<QProcess> process;
     qint64 finishedBytes = 0, currentBytes = 0;
@@ -83,7 +88,8 @@ class VideoJobs : public QObject {
   };
   void launch(Job& job);
   void download(Job& job);  // geçerli adımın yt-dlp işi
-  void fetchSound(Job& job);
+  void fetchSound(Job& job, bool videoHasSound);
+  static QStringList soundSources(const Job& job);
   void merge(Job& job, QString sound);  // sesi ve altyazıyı videoya koyar; sound boş olabilir
   void run(Job& job, const QString& program, const QStringList& args);
   void stop(Job& job);

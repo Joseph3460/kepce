@@ -11,12 +11,18 @@
   // Oynatıcının son istekleri: yayın listelerinin adresi, parçaların klasörü. Seçili sesi bulmaya yarar.
   // Tarayıcının kendi listesi 250 istekte dolduğu için ayrıca izlenir.
   const requests = new Set();
+  const manifests = new Set(); // yayın listelerinin tam adresi; sonradan açılan (ör. altyazılı) yayın en sonda
   new PerformanceObserver((list) => {
     for (const { name } of list.getEntries()) {
       if (!name.startsWith("http")) continue;
+      if (Rules.isManifest(name)) manifests.delete(name), manifests.add(name);
       for (const key of [Rules.folderOf(name), Rules.isManifest(name) && Rules.bare(name)]) {
         if (key) requests.delete(key), requests.add(key); // en yeni sonda
       }
+    }
+    for (const old of manifests) {
+      if (manifests.size <= 20) break;
+      manifests.delete(old);
     }
     for (const old of requests) {
       if (requests.size <= 100) break;
@@ -138,8 +144,19 @@
     note(badge, "Kepçe'ye gönderiliyor…");
     const reply = await api.runtime.sendMessage(message).catch(() => null);
     badge.busy = false;
+    if (reply?.ask?.length) return askSound(media, badge, message, reply.ask);
     const chosen = [reply?.audio && "Ses: " + reply.audio, reply?.subtitle && "Altyazı: " + reply.subtitle].filter(Boolean);
     note(badge, reply?.ok ? ["✓ Kepçe'ye eklendi", ...chosen].join(" · ") : reply?.error || "Kepçe'ye ulaşılamadı", 5);
+  }
+
+  // Seçili ses anlaşılmadı: kullanıcı seçer.
+  function askSound(media, badge, message, names) {
+    const title = el("div", {
+      all: "initial", display: "block", color: "#fff", background: "#22303a", padding: "8px 12px", "border-radius": "8px",
+      font: "600 13px/1.35 system-ui, sans-serif", "box-shadow": "0 1px 5px rgba(0,0,0,.5)",
+    }, "Hangi sesle insin?");
+    title.setAttribute("role", "status");
+    openMenu(badge, [title, ...names.slice(0, 12).map((name) => item(Rules.soundLabel(name), () => request(media, badge, { ...message, audioChoice: name })))]);
   }
 
   function toggle(media, badge) {
@@ -154,7 +171,7 @@
       page: Rules.permalink(linksAround(media), location.href),
       title: document.title,
       // Bu çerçevenin istediği yayın listeleri, en yeni başta.
-      manifests: performance.getEntriesByType("resource").map((r) => r.name).filter((u) => Rules.isManifest(u)).reverse().slice(0, 6),
+      manifests: [...manifests].reverse().slice(0, 8),
       duration: Number.isFinite(media.duration) ? media.duration : 0,
     };
     const audioOnly = media.tagName === "AUDIO";

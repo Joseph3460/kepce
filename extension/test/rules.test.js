@@ -91,6 +91,39 @@ v0/s.m3u8
   assert.equal(pickAudio(master, "v.m3u8", together, ["https://a.b/1/"]), "");
   assert.equal(pickAudio(master, "v.m3u8", together, ["https://a.b/1/", "https://a.b/1/en.m3u8"]), "en");
 });
+test("ses listesini video sanmaz", () => {
+  const { chooseStream } = KepceRules;
+  const sound = { url: "https://a.b/tr/s.m3u8", ...readManifest("#EXTM3U\n#EXTINF:600,\nparca.aac\n") };
+  const video = { url: "https://a.b/v/s.m3u8", ...readManifest("#EXTM3U\n#EXTINF:600,\nparca.ts\n") };
+  // Ana listenin süresi okunamasa da içindeki listeden anlaşılır
+  const master = { url: "https://a.b/ana.m3u8", ...readManifest('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="tr",URI="tr/s.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv/s.m3u8\n') };
+  assert.deepEqual(chooseStream([sound, video, master], 600), { url: master.url, others: [] });
+  assert.deepEqual(chooseStream([sound, master], 600), { url: master.url, others: [] });
+  assert.deepEqual(chooseStream([sound, video], 600), { url: video.url, others: [sound.url] }); // ana liste görülmedi
+  const other = { url: "https://a.b/x/s.m3u8", master: false, duration: 600 };
+  assert.deepEqual(chooseStream([other, video, { ...video, url: "reklam", duration: 15 }], 600), { url: other.url, others: [video.url] });
+  assert.deepEqual(chooseStream([], 600), { url: "", others: [] });
+});
+test("hangi sesin istendiği anlaşılmıyorsa sorar", () => {
+  const { audioChoice } = KepceRules;
+  const master = "https://a.b/1/ana.m3u8";
+  const read = (...tracks) => readManifest("#EXTM3U\n" + tracks.map(([name, uri]) =>
+    `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="${name}"${uri ? `,URI="${uri}"` : ""}\n`).join("") + '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\nv/s.m3u8\n');
+  const choice = (info, ...requests) => audioChoice(master, info, requests);
+  const apart = read(["tr", "tr/s.m3u8"], ["en", "en/s.m3u8"]);
+  assert.deepEqual(choice(apart, "https://a.b/1/en/", "https://a.b/1/tr/"), { track: "en", embedded: false, ask: [] });
+  assert.deepEqual(choice(apart), { track: "", embedded: false, ask: ["tr", "en"] });
+  const together = read(["tr", "tr.m3u8"], ["en", "en.m3u8"]); // oynatıcı eski sese dönünce listeyi yeniden istemez
+  assert.deepEqual(choice(together, "https://a.b/1/", "https://a.b/1/en.m3u8", "https://a.b/1/tr.m3u8").ask, ["tr", "en"]);
+  assert.equal(choice(together, "https://a.b/1/", "https://a.b/1/en.m3u8").track, "en");
+  const inside = read(["tr", ""], ["en", "en/s.m3u8"]); // dublaj görüntünün içinde
+  assert.deepEqual(choice(inside, "https://a.b/1/v/"), { track: "tr", embedded: true, ask: [] });
+  assert.deepEqual(choice(inside, "https://a.b/1/en/").ask, ["tr", "en"]);
+  assert.deepEqual(choice(read(["tr", "tr/s.m3u8"])), { track: "", embedded: false, ask: [] });
+  const dash = readManifest('<MPD mediaPresentationDuration="PT5S"><AdaptationSet contentType="audio" lang="tur"><Representation/></AdaptationSet>'
+    + '<AdaptationSet contentType="video"></AdaptationSet><AdaptationSet lang="eng"><Representation mimeType="audio/mp4"/></AdaptationSet></MPD>');
+  assert.deepEqual(choice(dash), { track: "", embedded: false, ask: ["tur", "eng"] });
+});
 test("altyazıyı yazar ve bölüme göre kaydırır", () => {
   const { toVtt } = KepceRules;
   const cues = [{ startTime: 1, endTime: 2.5, text: "Merhaba\n\n--> dünya" }, { startTime: 3700, endTime: 3702, text: "son" }];

@@ -260,7 +260,8 @@ class TestVideo : public QObject {
   }
   QString streams() const {
     QProcess p;
-    p.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", tmp_->filePath("in/Video/Sessiz ⧸ video.mp4")});
+    p.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                        QDir(tmp_->filePath("in/Video")).entryInfoList(QDir::Files).value(0).filePath()});
     p.waitForFinished();
     return QString::fromUtf8(p.readAllStandardOutput()).simplified().remove(',');
   }
@@ -289,6 +290,56 @@ class TestVideo : public QObject {
     QTRY_COMPARE_WITH_TIMEOUT(state(), "done", 40000);
     QCOMPARE(streams(), QString("video audio"));
   }
+  QString audioLanguage() const {
+    QProcess p;
+    p.start("ffprobe", {"-v", "error", "-select_streams", "a", "-show_entries", "stream_tags=language", "-of", "csv=p=0",
+                        QDir(tmp_->filePath("in/Video")).entryInfoList(QDir::Files).value(0).filePath()});
+    p.waitForFinished();
+    return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+  }
+  VideoRequest stream(const QString& media, const QStringList& others = {}) const {
+    VideoRequest r;
+    r.url = "https://video.test/desteksiz";
+    r.title = "Film";
+    r.quality = "best";
+    r.media = "https://cdn.test/hls/" + media;
+    for (const QString& o : others) r.others << "https://cdn.test/hls/" + o;
+    return r;
+  }
+  void soundListIsNotTakenForVideo() {
+    QCOMPARE(b_->addVideo(stream("s", {"g"})), QString());  // önce ses listesi, sonra görüntü listesi
+    QTRY_VERIFY(state() == "done" || state() == "error");
+    QCOMPARE(streams(), QString("video audio"));
+    QCOMPARE(leftovers(), QStringList());
+  }
+  void soundComesFromOtherList() {
+    QCOMPARE(b_->addVideo(stream("g", {"s"})), QString());
+    QTRY_VERIFY(state() == "done" || state() == "error");
+    QCOMPARE(streams(), QString("video audio"));
+  }
+  void onlySoundIsAnError() {
+    QCOMPARE(b_->addVideo(stream("s")), QString());
+    QTRY_VERIFY(state() == "done" || state() == "error");
+    QCOMPARE(state(), "error");
+    QVERIFY2(detail().contains("Yalnızca ses"), qPrintable(detail()));
+  }
+  void chosenSoundReplacesEmbeddedOne() {
+    VideoRequest r = stream("gs-ek");
+    r.audioTrack = "English";
+    QCOMPARE(b_->addVideo(r), QString());
+    QTRY_VERIFY(state() == "done" || state() == "error");
+    QCOMPARE(streams(), QString("video audio"));
+    QCOMPARE(audioLanguage(), QString("eng"));
+  }
+  void embeddedSoundIsKeptWhenChosen() {
+    VideoRequest r = stream("gs-ek");
+    r.audioTrack = "Türkçe";
+    r.audioEmbedded = true;
+    QCOMPARE(b_->addVideo(r), QString());
+    QTRY_VERIFY(state() == "done" || state() == "error");
+    QCOMPARE(audioLanguage(), QString("tur"));
+    QCOMPARE(calls().size(), 1);
+  }
   void chosenLanguageIsKept() {
     VideoRequest r;
     r.url = "https://video.test/izle";
@@ -300,7 +351,7 @@ class TestVideo : public QObject {
     r.subtitleLang = "tr-TR";
     QCOMPARE(b_->addVideo(r), QString());
     QTRY_COMPARE(state(), "done");
-    QVERIFY(calls().at(1).contains("-f\tba[format_note=\"English [Original]\"]/ba\t"));
+    QVERIFY(calls().at(1).contains("-f\tba[format_note=\"English [Original]\"]/ba[language=\"English [Original]\"]/ba\t"));
     const QString file = QDir(tmp_->filePath("in/Video")).entryInfoList(QDir::Files).at(0).filePath();
     QProcess p;
     p.start("ffprobe", {"-v", "error", "-show_entries", "stream=codec_type:stream_tags=language:stream_disposition=default", "-of", "csv=p=0", file});

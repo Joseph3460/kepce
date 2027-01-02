@@ -85,9 +85,9 @@ async function findManifest(tabId, senderUrl, listed, duration, requests) {
       return { url, ...info };
     })
   );
-  const url = Rules.pickManifest(read, duration);
-  const info = read.find((m) => m.url === url);
-  return { url, audio: info?.audio ? Rules.pickAudio(url, info.variant, info.audio, requests) : "" };
+  const { url, others } = Rules.chooseStream(read, duration);
+  const info = read.find((m) => m.url === url) || {};
+  return { url, others, info, ...Rules.audioChoice(url, info, requests) };
 }
 
 // Zen, iletinin geldiği sekmeyi bildirmeyebilir; tıklanan sekme her zaman öndekidir.
@@ -101,18 +101,26 @@ async function sendVideo(message, sender) {
   const tab = await tabOf(sender);
   const page = message.page || message.url;
   // Bölüm kesilirken doğrudan dosya da yt-dlp ile alınır.
-  const { url: media, audio } = message.type === "file" && message.clipEnd !== undefined
-    ? { url: message.url, audio: "" }
+  const found = message.type === "file" && message.clipEnd !== undefined
+    ? { url: message.url }
     : await findManifest(tab?.id, sender.url || message.url, message.manifests || [], message.duration || 0, message.requests || []);
+  const media = found.url;
+  let audio = found.track || "", embedded = Boolean(found.embedded);
+  if (message.audioChoice) {
+    audio = message.audioChoice;
+    embedded = !found.info?.dash && Boolean(found.info?.audio?.some((t) => t.name === audio && !t.uri));
+  } else if (found.ask?.length && message.quality !== "subs") {
+    return { ok: false, ask: found.ask }; // hangi sesin dinlendiği anlaşılmadı
+  }
   const subtitle = ["audio", "subs"].includes(message.quality) ? null : message.subtitle;
   const cookies = [];
   // YouTube oturumu paylaşılmaz: hesabın kısıtlanmasına yol açabilir ve herkese açık videoda gerekmez.
   if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(Rules.hostOf(page)))
-    for (const url of new Set([page, media].filter(Boolean)))
+    for (const url of new Set([page, media, ...(found.others || [])].filter(Boolean)))
       cookies.push(...(await api.cookies.getAll(tab?.cookieStoreId ? { url, storeId: tab.cookieStoreId } : { url }).catch(() => [])));
   const reply = await send({
     type: "video", url: page, media, title: message.title || "", quality: message.quality || "best",
-    audioTrack: audio, subtitle: subtitle?.text || "", subtitleLang: subtitle?.lang || "",
+    audioTrack: audio, audioEmbedded: embedded, others: found.others || [], subtitle: subtitle?.text || "", subtitleLang: subtitle?.lang || "",
     clipStart: message.clipStart || 0, clipEnd: message.clipEnd || 0,
     referer: sender.url || page, userAgent: navigator.userAgent,
     cookies: cookies.map((c) => ({
