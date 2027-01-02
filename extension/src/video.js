@@ -330,7 +330,7 @@
       for (const media of findMedia()) {
         const area = media.getBoundingClientRect();
         if (!Rules.bigEnough(media.tagName, area) || !Rules.onScreen(area, innerWidth, innerHeight)) continue;
-        if (media.checkVisibility && !media.checkVisibility({ visibilityProperty: true })) continue;
+        if (media.checkVisibility && !media.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
         ensureLayer();
         visible.add(media);
         if (!badges.has(media)) addBadge(media);

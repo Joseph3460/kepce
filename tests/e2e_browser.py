@@ -328,13 +328,15 @@ check(last.endswith("orijinal.m3u8"), f"son seçilen yayın indi ({last.rsplit('
 # Simge oynatıcının düğmeleri gibi kaybolur (siyah video üstünde yeşil aranır)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:duration=60", "-pix_fmt", "yuv420p",
                 site / "siyah.mp4"], check=True)
-(site / "siyah.html").write_text(page.replace("<video ", "<video autoplay muted loop ") % ("Siyah", "siyah.mp4"))
+(site / "siyah.html").write_text(page.replace("<video ", "<video autoplay muted loop ") % ("Siyah", "siyah.mp4") +
+    # Kick gibi: asıl videonun üstünde boş ve saydam ikinci bir video durur
+    "<div style='opacity:0;pointer-events:none'><video style='position:fixed;left:0;top:0;width:400px;height:225px'></video></div>")
 
 
-def icon_visible(tag):
+def icon_visible(tag, x=617):
     shot = ROOT / "build" / f"simge-{Path(browser).name}-{tag}.png"
     b.screenshot(shot)
-    r, g, bl = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", shot, "-vf", "crop=1:1:617:11", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    r, g, bl = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", shot, "-vf", f"crop=1:1:{x}:11", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                               capture_output=True, check=True).stdout
     return g > 60 and g > r + 30
 
@@ -343,6 +345,7 @@ b.visit(web_base + "/siyah.html")
 b.click(300, 200, move_only=True)
 time.sleep(0.6)
 check(icon_visible("hareket"), "fare oynayınca simge görünüyor")
+check(not icon_visible("saydam", 377), "saydam videoya simge konmadı")
 time.sleep(3.5)
 check(not icon_visible("bekleme"), "video oynarken fare durunca simge kayboldu")
 b.click(320, 210, move_only=True)

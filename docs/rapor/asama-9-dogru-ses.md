@@ -9,6 +9,7 @@ Sorun: bazı sitelerde yalnızca ses iniyor, bazılarında altyazılı seçiliyk
 | 250 istekten sonra açılan yayın görülmüyordu | Yayın listeleri ayrıca izlenir, en yenisi önce gelir |
 | Seçili ses anlaşılmayınca varsayılan iniyordu | "Hangi sesle insin?" diye sorulur (HLS ve DASH) |
 | Zen'de aynı sitenin önceki sayfasındaki yayın karışabiliyordu | Yalnızca sayfa açıldıktan sonra istenen yayınlara bakılır |
+| Kick gibi sitelerde saydam ikinci videoya da simge konuyordu | Saydam (görünmeyen) videolar atlanır |
 
 Menüdeki **Ses dilini seç…** satırı, yayındaki dilleri kullanıcıya listeler.
 

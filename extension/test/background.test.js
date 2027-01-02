@@ -18,17 +18,17 @@ function browser(files) {
     runtime: { sendNativeMessage: async (_, m) => (sent.push(m), { ok: true }), onInstalled: event("i"), onStartup: event("s"), onMessage: event("message"), getURL: (x) => x },
     cookies: { getAll: async () => [] },
     webRequest: { onBeforeRequest: event("before"), onHeadersReceived: event("headers") },
-    downloads: { onCreated: event("created") },
+    downloads: { onCreated: event("created"), cancel: async () => {}, search: async () => [], erase: async () => {} },
     contextMenus: { onClicked: event("menu"), removeAll() {}, create() {} },
     browserAction: { setBadgeText() {} },
     tabs: { query: async () => [{ id: 7 }] },
   };
-  const context = vm.createContext({ browser: api, URL, AbortSignal, console, navigator: { userAgent: "Zen" }, Date: { now: () => now },
+  const context = vm.createContext({ browser: api, URL, AbortSignal, console, setTimeout, navigator: { userAgent: "Zen" }, Date: { now: () => now },
     fetch: async (url) => ({ ok: url in files, text: async () => files[url] }) });
   vm.runInContext(source("rules.js"), context);
   vm.runInContext(source("background.js"), context);
   return {
-    sent,
+    sent, on,
     // Zen sekmeyi bildirmez (-1)
     request: async (time, url, page) => ((now = time), on.headers({ url, tabId: -1, documentUrl: page, statusCode: 200, responseHeaders: [] }), await new Promise(setImmediate)),
     click: (message, page) => new Promise((done) => on.message({ type: "video", quality: "best", duration: 600, url: page, ...message }, { url: page }, done)),
@@ -58,4 +58,16 @@ test("seslerin listesi istenince indirme başlamaz", async () => {
   const reply = await b.click({ manifests: ["https://cdn.test/1/ana.m3u8"], since: 0, listSounds: true }, one);
   assert.deepEqual([...reply.ask], ["tr", "en"]);
   assert.equal(b.sent.length, 0);
+});
+test("form yanıtı, haberi indirmeden sonra gelse de tarayıcıda kalır", async () => {
+  const url = "https://site.test/rapor.zip", item = { id: 1, url, state: "in_progress", totalBytes: 5e6, fileSize: -1 };
+  const form = browser({});
+  const done = form.on.created(item);
+  await new Promise((r) => setTimeout(r, 20)); // tarayıcı yüklüyken haberlerin sırası değişebilir
+  form.on.before({ url, method: "POST" });
+  await done;
+  assert.equal(form.sent.length, 0);
+  const plain = browser({});
+  await plain.on.created(item);
+  assert.equal(plain.sent[0].type, "download");
 });

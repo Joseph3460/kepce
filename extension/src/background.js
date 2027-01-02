@@ -147,6 +147,7 @@ async function sendFile(message, sender) {
 // --- İndirme yakalama ---
 
 api.downloads.onCreated.addListener(async (item) => {
+  await new Promise((done) => setTimeout(done, 200)); // form isteğinin haberi biraz geç gelebilir
   if (!Rules.shouldCapture(item, await settings(), postUrls)) return;
   const url = item.finalUrl || item.url;
   const message = await describe(
